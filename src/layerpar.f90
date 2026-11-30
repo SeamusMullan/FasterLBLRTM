@@ -14,7 +14,8 @@
 ! file (3), its shrunk-line scratch (9, LNFIL4), the print file (IPR, to
 ! /dev/null) and writes KFILE (10) to a per-layer file.
 !
-!   FASTER_LBLRTM_LAYER_THREADS = N   (N <= 1: off, the default)
+!   FASTER_LBLRTM_LAYER_THREADS = N | auto | 1
+!       unset or 'auto': min(8, CPUs this process may use); 1 disables.
 !
 ! Anything unexpected (fork failure, dead worker) falls back to computing the
 ! layer serially in the parent.
@@ -62,6 +63,13 @@ module layerpar
       integer(c_long), value :: arg2
       integer(c_int) :: r
     end function c_prctl
+    function c_sched_getaffinity(pid, size, mask) bind(C, name='sched_getaffinity') result(r)
+      import :: c_int, c_size_t, c_int64_t
+      integer(c_int), value :: pid
+      integer(c_size_t), value :: size
+      integer(c_int64_t), dimension(*) :: mask
+      integer(c_int) :: r
+    end function c_sched_getaffinity
     function c_usleep(us) bind(C, name='usleep') result(r)
       import :: c_int
       integer(c_int), value :: us
@@ -106,6 +114,23 @@ contains
       write (0, '(A,5F8.3)') '[layerpar] parent phases (s): oppath/attach/xmerge/other =', tacc(1), tacc(2), tacc(3), tacc(4)
     end if
   end subroutine lp_mark_m
+
+  integer function allowed_cpus()
+    integer(c_int64_t) :: mask(16)
+    integer(c_int) :: r
+    integer :: i
+    mask = 0
+    r = c_sched_getaffinity(0_c_int, 128_c_size_t, mask)
+    allowed_cpus = 0
+    if (r /= 0) then
+      allowed_cpus = 1
+      return
+    end if
+    do i = 1, 16
+      allowed_cpus = allowed_cpus + popcnt(mask(i))
+    end do
+    if (allowed_cpus < 1) allowed_cpus = 1
+  end function allowed_cpus
 
   function itoa(i) result(s)
     integer, intent(in) :: i
@@ -169,9 +194,13 @@ contains
     call get_environment_variable('FASTER_LBLRTM_VERBOSE', envv, el)
     verbose = (el > 0)
     call get_environment_variable('FASTER_LBLRTM_LAYER_THREADS', envv, el)
-    if (el <= 0) return
-    read (envv(1:el), *, iostat=ios) n
-    if (ios /= 0 .or. n <= 1 .or. nlayer < 2) return
+    if (el <= 0 .or. envv(1:min(el,4)) == 'auto') then
+      n = min(8, allowed_cpus())              ! default: auto
+    else
+      read (envv(1:el), *, iostat=ios) n
+      if (ios /= 0) return
+    end if
+    if (n <= 1 .or. nlayer < 4) return
     n = min(n, nlayer, MAXW)
     ppid = int(c_getpid())
     nlay = nlayer
