@@ -646,7 +646,7 @@ SUBROUTINE ATMPTH (xid,IEMIT, IXSECT)
 !
    IF (HSPACE.EQ.0.) HSPACE = 100.
    IF (XVBAR.LE.0.) THEN
-            XVBAR = GET_VCEN4((V1+V2)/2.D0) 
+            XVBAR = (V1+V2)/2. 
       IF (V2.LT.V1) XVBAR = V1
    ENDIF
 !      if (REF_LAT .eq.0) REF_LAT = 45.

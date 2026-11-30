@@ -7,3 +7,5 @@ build*/
 *.gcda
 dist/
 /TAPE*
+__pycache__/
+*.pyc

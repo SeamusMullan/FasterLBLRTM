@@ -1,12 +1,12 @@
 #!/bin/bash
 # Validate a FasterLBLRTM (12.11) binary against the stock molecfit LBLRTM on REAL captured molecfit calls.
-# usage: regress_molecfit.sh   (env: OURS, STOCK, CAP; defaults below)
+# usage: STOCK=<stock lblrtm> CAP=<capture dir> [OURS=<binary>] regress_molecfit.sh
 # CAP holds call_*/ dirs each with TAPE5 and a TAPE3 link, captured with benchmarks/molecfit/lblrtm_wrapper.sh
 # (LBL_CAPTURE=<dir> LBL_CAPTURE_MAX=40 while running molecfit_model).
 F=$(cd "$(dirname "$0")/.." && pwd)
 OURS=${OURS:-$F/build/lblrtm}
-STOCK=${STOCK:-lblrtm.stock}
-CAP=${CAP:-$F/../molecfit-runs/capture}
+STOCK=${STOCK:?set STOCK to the stock molecfit lblrtm (renamed lblrtm.stock)}
+CAP=${CAP:?set CAP to the directory of captured call_*/ dirs}
 W=/tmp/fl_fullcap; mkdir -p $W
 n=0; acc_fail=0; id_fail=0; ts=0; to=0; worst=0
 for d in $CAP/call_*; do

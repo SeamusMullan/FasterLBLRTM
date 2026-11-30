@@ -5449,7 +5449,7 @@ end subroutine OPPATH
 !                                                                       
 !     3.58115E-07 = SQRT( 2.* LOG(2.)*AVOGAD*BOLTZ/(CLIGHT*CLIGHT) )    
 !                                                                       
-         ADBAR = 3.58115E-07*GET_VCEN4(0.5D0*(V1+V2))*SQRT(TAVEL(L)/AVMASS) 
+         ADBAR = 3.58115E-07*(0.5*(V1+V2))*SQRT(TAVEL(L)/AVMASS) 
          ADBL(L) = ADBAR 
          AVBAR = 0.5*(ALBAR+SQRT(ALBAR*ALBAR+4.*ADBAR*ADBAR)) 
 !                                                                       
@@ -6272,7 +6272,7 @@ end block data BOPDPT
             DVR4 = ALFAV4/SAMPLE 
             IF (ILNFLG.EQ.1) WRITE(16) LAYRS, DVR4 
          ENDIF 
-         BOUND4 = GET_FLPARAM4('BOUND4',25.) 
+         BOUND4 = 25. 
          IF (ILBLF4.EQ.2.AND.IPFLAG.EQ.1) BOUND4 = 5. 
          IPTS4 = BOUND4/DVR4 
 !                                                                       

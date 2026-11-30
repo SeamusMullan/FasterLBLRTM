@@ -11,14 +11,11 @@ See `LICENSE-AER.md`: research use only, keep the notice, no commercial use.
 
 **Setting it up with your molecfit: see [INSTALL.md](INSTALL.md)** (Linux checklist).
 
-## Branches
+## Versions
 
-* `master`: LBLRTM **v12.8** (what molecfit 1.5.x bundles).
-* `lblrtm-12.11`: LBLRTM **v12.11** (what ESO's current molecfit 4.4.4
-  pipeline bundles, with LNFL 3.2 and line database aer_v_3.8.1.2). The same
-  optimizations, ported to the reformatted 12.11 sources.
+`main` is LBLRTM **v12.11** (what ESO's molecfit 4.4.4 bundles, with LNFL 3.2 and line database aer_v_3.8.1.2). The earlier **v12.8** port (molecfit 1.5.x) is the git tag `lblrtm-12.8`.
 
-## molecfit 4.4.4 end-to-end (branch `lblrtm-12.11`)
+## molecfit 4.4.4 end-to-end
 
 Real pipeline, real data (Hen 3-938, X-shooter NIR), compared with ESO's own
 output for the same file. Details and reproduction in

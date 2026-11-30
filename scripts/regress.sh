@@ -2,7 +2,7 @@
 # Regression + timing against the molecfit-equivalent baseline binary
 # (LBLRTM 12.8 gfortran sgl, no -O flag).  usage: regress.sh [case ...]
 H=$(cd "$(dirname "$0")/.." && pwd)
-BASE=${BASE_BIN:-/home/sarah/Coding/Fizix/third-party/lbl/lblrtm/lblrtm_v12.8_linux_gnu_sgl}
+BASE=${BASE_BIN:?set BASE_BIN to the STOCK lblrtm binary of the same LBLRTM version (for molecfit: lblrtm.stock in its bin dir)}
 WORK=${WORK_DIR:-/tmp/fl_regress}; mkdir -p "$WORK"
 CASES=${@:-$(ls "$H/tests/cases")}
 rc=0

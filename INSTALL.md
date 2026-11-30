@@ -17,10 +17,10 @@ been tested.
       string, but molecfit installs the matching line database next to it:
       `ls <molecfit prefix>/share/molecfit/data/hitran/ | grep aer_v`
 
-  | You see | LBLRTM inside | molecfit (as tested) | Use branch |
+  | You see | LBLRTM inside | molecfit (as tested) | Use |
   |---|---|---|---|
-  | `aer_v_3.8.1.2` | 12.11 | 4.4.4 | **`lblrtm-12.11`** |
-  | `aer_v_3.6` | 12.8 | 1.5.x | `master` |
+  | `aer_v_3.8.1.2` | 12.11 | 4.4.4 | **`main`** |
+  | `aer_v_3.6` | 12.8 | 1.5.x | tag `lblrtm-12.8` |
   | anything else | unknown | untested | do not swap it in without a stock-vs-new comparison (step 5) |
 
   (molecfit's source kit also names it: `aerlbl_v12.11.tar.gz` /
@@ -31,7 +31,7 @@ been tested.
 ```bash
 git clone https://github.com/SeamusMullan/FasterLBLRTM.git
 cd FasterLBLRTM
-git checkout lblrtm-12.11        # or stay on master for 12.8
+# main = LBLRTM 12.11 (molecfit 4.x). For 12.8 (molecfit 1.5.x): git checkout lblrtm-12.8
 make dist                        # -> dist/lblrtm (+ libgfortran/libquadmath)
 ```
 

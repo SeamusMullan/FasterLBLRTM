@@ -10,7 +10,7 @@ H = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 sys.path.insert(0, os.path.join(H, "tests"))
 from compare_convolved import load, gconv
 BIN = os.environ.get("FL_BIN", os.path.join(H, "build", "lblrtm"))
-XS = "/home/sarah/Coding/Fizix/third-party/aer/aer/xs_files_v3.6"
+XS = os.environ.get("XS_DIR")   # optional cross-section dir
 
 def run(case, params, env, workdir):
     cdir = os.path.join(H, "tests", "cases", case)
@@ -26,7 +26,8 @@ def run(case, params, env, workdir):
     nl = out.split("\n"); nl[1] = ol[1]
     open(os.path.join(workdir, "TAPE5"), "w").write("\n".join(nl))
     os.symlink(os.path.realpath(os.path.join(cdir, "TAPE3")), os.path.join(workdir, "TAPE3"))
-    os.symlink(XS, os.path.join(workdir, "xs")); os.symlink("xs/FSCDXS", os.path.join(workdir, "FSCDXS"))
+    if XS:
+        os.symlink(XS, os.path.join(workdir, "xs")); os.symlink("xs/FSCDXS", os.path.join(workdir, "FSCDXS"))
     e = dict(os.environ); e.update(env)
     t0 = time.time()
     subprocess.run([BIN], cwd=workdir, env=e, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)

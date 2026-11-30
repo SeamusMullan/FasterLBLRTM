@@ -6,9 +6,9 @@ FCFLAGS  ?= $(OPT) -fno-trapping-math -frecord-marker=4 -std=legacy -w -fopenmp-
 BUILD    ?= build
 BIN      ?= $(BUILD)/lblrtm
 
-MODS = phys_consts lblparams struct_types solar_cycle planet_earth fastfmt linecache accsum ramfile
+MODS = phys_consts lblparams struct_types solar_cycle planet_earth fastfmt linecache accsum ramfile emfast
 SRCS = lblrtm oprop contnm xmerge testmm lblatm lbllow postsub pltlbl \
-       lbldum solar nonlte fftscn util_gfortran vcenter layerpar
+       lbldum solar nonlte fftscn util_gfortran layerpar
 OBJS = $(addprefix $(BUILD)/,$(addsuffix .o,$(MODS) $(SRCS)))
 
 all: $(BIN)
@@ -21,10 +21,17 @@ $(BUILD)/phys_consts.o $(BUILD)/lblparams.o $(BUILD)/struct_types.o $(BUILD)/sol
 	$(FC) -c $(FCFLAGS) -J$(BUILD) -I$(BUILD) $< -o $@
 $(BUILD)/planet_earth.o: src/planet_earth.f90 $(BUILD)/phys_consts.o | $(BUILD)
 	$(FC) -c $(FCFLAGS) -J$(BUILD) -I$(BUILD) $< -o $@
+$(BUILD)/emfast.o: src/emfast.f90 $(BUILD)/phys_consts.o $(BUILD)/lblparams.o | $(BUILD)
+	$(FC) -c $(FCFLAGS) -J$(BUILD) -I$(BUILD) $< -o $@
 
 MODOBJS = $(addprefix $(BUILD)/,$(addsuffix .o,$(MODS)))
 $(addprefix $(BUILD)/,$(addsuffix .o,$(SRCS))): $(BUILD)/%.o: src/%.f90 $(MODOBJS) | $(BUILD)
 	$(FC) -c $(FCFLAGS) -J$(BUILD) -I$(BUILD) $< -o $@
+
+# XMERGE does two exp() per grid point per layer (Planck + transmittance); with
+# fast-math the compiler can use vector exp from libmvec. Only this file.
+XMERGE_FLAGS ?= -ffast-math
+$(BUILD)/xmerge.o: FCFLAGS += $(XMERGE_FLAGS)
 
 $(BUILD):
 	mkdir -p $(BUILD)

@@ -1847,6 +1847,12 @@ SUBROUTINE EMIN (V1P,V2P,DVP,NLIM,KFILE,EM,EMB,TR,KEOF,NPANLS)
          ENDIF
 !
 !
+         ! FasterLBLRTM: vectorizable form of the loop below (no aerosols)
+         IF (IAFBB.EQ.-1) THEN
+            CALL EMIN_LTE_FAST_EXT (VI,DVP,XKT,XKTA,NLIM1,NLIM2,TR,EM)
+            VI = VI + REAL(NLIM2-NLIM1+1,8)*REAL(DVP,8)
+            GO TO 7777
+         ENDIF
          DO I = NLIM1, NLIM2
             BB = PLANCK(VI,XKT)
             IF (XKTA.GT.0.) THEN
@@ -1878,7 +1884,7 @@ SUBROUTINE EMIN (V1P,V2P,DVP,NLIM,KFILE,EM,EMB,TR,KEOF,NPANLS)
             VI = VI+ DVP
          END DO
 !
-         IF (NLIM2.LT.NLIM) GO TO 10
+7777     IF (NLIM2.LT.NLIM) GO TO 10
       ELSE
 !
 !     - THIS SECTION TREATS THE NLTE CASE
