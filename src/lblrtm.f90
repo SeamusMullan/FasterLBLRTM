@@ -791,6 +791,7 @@
             OPEN (LINFIL,FILE=CTAPE3,STATUS='NEW',FORM=CFORM) 
          ELSE 
             OPEN (LINFIL,FILE=CTAPE3,STATUS='OLD',FORM=CFORM) 
+            CALL LC_INIT(LINFIL) 
          ENDIF 
       ENDIF 
 !                                                                       
@@ -1816,6 +1817,7 @@
       DATA CHARI / 'I'/ 
 !                                                                       
       REWIND LINFIL 
+      CALL LC_REWIND(LINFIL) 
                                                                         
       lnfil = linfil 
       negepp_flag = 0 
@@ -1823,6 +1825,7 @@
       read (lnfil,end=777)    HLINID,BMOLID,MOLCNT,MCNTLC,              &
      &                MCNTNL,SUMSTR,LINMOL,FLINLO,FLINHI,               &
      &                LINCNT,ILINLC,ILINNL,IREC,IRECTL,HID1             
+      CALL LC_SKIP(LINFIL,1) 
                                                                         
                                                                         
 !     Test for negative values of ENERGY identified in lnfl             
@@ -1832,6 +1835,7 @@
       IF (CNEGEPP(8).eq.'^') THEN 
          negepp_flag = 1 
          read (lnfil) n_negepp,n_resetepp,xspace 
+         CALL LC_SKIP(LINFIL,1) 
          endif 
 !                                                                       
          go to 5 
@@ -4341,6 +4345,7 @@
       ENDIF 
 !                                                                       
       REWIND LINFIL 
+      CALL LC_REWIND(LINFIL) 
 !                                                                       
       IF (ILAS.GT.0) THEN 
          DVI = XDV*DVL(1) 
@@ -6227,6 +6232,7 @@
          IF (NOPR.EQ.0) WRITE (IPR,920) IPTS4,DVR4,BOUND4 
 !                                                                       
          REWIND LINFIL 
+         CALL LC_REWIND(LINFIL) 
          REWIND LNFIL4 
          V1R4 = V1-2.*DVR4 
          V2R4 = V2+2.*DVR4 

@@ -251,13 +251,19 @@
       DATA i_4 / 4 / 
                                                                         
       DIMENSION IARRAY(IWORDS) 
+      LOGICAL LC_IS 
 !                                                                       
       IEOF = 1 
 !                                                                       
 !#    BUFFER IN (IFILE,1) (IARRAY(ILO),IARRAY(IHI))                     
 !#    IF (UNIT(IFILE).EQ.0.) GO TO 10                                   
 !                                                                       
-      READ (IFILE,END=10) IARRAY 
+      IF (LC_IS(IFILE)) THEN 
+         CALL LC_READ(IARRAY,IWORDS,IEOF) 
+         IF (IEOF.EQ.0) GO TO 10 
+      ELSE 
+         READ (IFILE,END=10) IARRAY 
+      ENDIF 
       ITEST = MIN(IWORDS,i_4) 
       IF (IARRAY(ITEST).EQ.-99) IEOF = -99 
 !                                                                       

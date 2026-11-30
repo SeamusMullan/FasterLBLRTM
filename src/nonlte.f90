@@ -947,6 +947,7 @@
       CALL CPUTIM(TPAT1) 
       TMOLEC = TMOLEC+TPAT1-TPAT0 
       REWIND LINFIL 
+      CALL LC_REWIND(LINFIL) 
       TIMRDF = 0. 
       TIMCNV = 0. 
       TIMPNL = 0. 

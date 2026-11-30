@@ -260,6 +260,7 @@
       CALL CPUTIM(TPAT1) 
       TMOLEC = TMOLEC+TPAT1-TPAT0 
       REWIND LINFIL 
+      CALL LC_REWIND(LINFIL) 
       TIMRDF = 0. 
       TIMCNV = 0. 
       TIMPNL = 0. 
@@ -744,10 +745,13 @@
 !                                                                       
       IF (ILO.LE.0) THEN 
          REWIND LNFL 
+         CALL LC_REWIND(LNFL) 
          read (lnfl) HLINID 
+         CALL LC_SKIP(LNFL,1) 
          READ (HLINID(7),950) CNEGEPP 
          IF (CNEGEPP(8).eq.'^') THEN 
             read (lnfl) n_negepp,n_resetepp,xspace 
+            CALL LC_SKIP(LNFL,1) 
             endif 
          ENDIF 
 !                                                                       
@@ -3307,14 +3311,17 @@
                                                                         
 !                                                                       
       REWIND lnfil 
+      CALL LC_REWIND(lnfil) 
 !                                                                       
       read (lnfil,end=777)    HLINID,BMOLID,MOLCNT,MCNTLC,              &
      &                MCNTNL,SUMSTR,LINMOL,FLINLO,FLINHI,               &
      &                LINCNT,ILINLC,ILINNL,IREC,IRECTL,HID1             
+      CALL LC_SKIP(LNFIL,1) 
 !                                                                       
       READ (HLINID(7),950) CNEGEPP 
       IF (CNEGEPP(8).eq.'^') THEN 
          read (lnfil) n_negepp,n_resetepp,xspace 
+         CALL LC_SKIP(LNFIL,1) 
          endif 
                                                                         
          go to 5 
