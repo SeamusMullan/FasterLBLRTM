@@ -9,6 +9,8 @@ ASCII outputs. Nothing in molecfit has to change.
 Derived from AER LBLRTM, (c) Atmospheric and Environmental Research, Inc.
 See `LICENSE-AER.md`: research use only, keep the notice, no commercial use.
 
+**Setting it up with your molecfit: see [INSTALL.md](INSTALL.md)** (Linux checklist).
+
 ## Branches
 
 * `master`: LBLRTM **v12.8** (what molecfit 1.5.x bundles).
