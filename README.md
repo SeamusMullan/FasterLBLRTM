@@ -9,6 +9,8 @@ ASCII outputs. Nothing in molecfit has to change.
 Derived from AER LBLRTM, (c) Atmospheric and Environmental Research, Inc.
 See `LICENSE-AER.md`: research use only, keep the notice, no commercial use.
 
+**Setting it up with your molecfit: see [INSTALL.md](INSTALL.md)** (Linux checklist; molecfit 4.x users want the `lblrtm-12.11` branch).
+
 ## Results
 
 AMD Ryzen 7 5800X (8 cores / 16 threads), gfortran 16. "Stock" is the build
