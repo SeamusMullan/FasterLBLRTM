@@ -1,8 +1,8 @@
 # FasterLBLRTM - optimized build of AER LBLRTM v12.8 (single precision, gfortran)
 # Derived from AER LBLRTM; see LICENSE-AER.md. Research use only.
 FC       = gfortran
-OPT      ?= -O3 -march=native
-FCFLAGS  ?= $(OPT) -fno-trapping-math -frecord-marker=4 -std=legacy -w -fopenmp
+OPT      ?= -O3 -march=x86-64-v3
+FCFLAGS  ?= $(OPT) -fno-trapping-math -frecord-marker=4 -std=legacy -w -fopenmp-simd
 BUILD    ?= build
 BIN      ?= $(BUILD)/lblrtm
 
