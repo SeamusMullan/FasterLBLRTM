@@ -3815,6 +3815,7 @@
       SUBROUTINE CONVF4 (SHRUNK)  ! VNU,S,ALFAL,ALFAD,MOL,SPP) 
 !                                                                       
       USE struct_types
+      USE accsum, ONLY: acc_fill 
       IMPLICIT REAL*8           (V) 
       type(LINE_SHRINK)  :: SHRUNK
 !      DIMENSION VNU(*),S(*),ALFAL(*),ALFAD(*),MOL(*),SPP(*) 
@@ -3829,6 +3830,7 @@
       COMMON /LBLF/ V1R4,V2R4,DVR4,NPTR4,BOUND4,R4(2502),RR4(2502) 
       COMMON /VOICOM/ AVRAT(102),DUMMY(5,102) 
       COMMON /CONVF/ CHI(0:250),RDVCHI,RECPI,ZSQBND,A3,B3,JCNVF4 
+      REAL XMTAB(2502) 
 !                                                                       
 !                                                                       
       DATA ZBND / 64. / 
@@ -3938,10 +3940,13 @@
                fc_a = f4bnd 
                fc_b = 0. 
             ENDIF 
-            xnui_l = XNUI 
+!           XJJ accumulated by repeated float32 addition exactly as in the
+!           original (bit-for-bit same abscissae), via closed form (accsum).
+            CALL ACC_FILL (REAL(JMIN-1)*DVR4, DVR4, JMAX-JMIN+1, XNUI,  &
+     &                     XMTAB(JMIN)) 
 !$omp simd private(xm,xmsq,zvsq,fnear,ffar,f4fn) 
             DO JJ = JMIN, JMAX 
-               XM = REAL(JJ-1)*DVR4 - xnui_l 
+               XM = XMTAB(JJ) 
                XMSQ = XM*XM 
                ZVSQ = XMSQ * rec_alfvi2 
                fnear = siv_A3 + ZVSQ * siv_B3 

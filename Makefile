@@ -6,7 +6,7 @@ FCFLAGS  ?= $(OPT) -fno-trapping-math -frecord-marker=4 -std=legacy -w -fopenmp
 BUILD    ?= build
 BIN      ?= $(BUILD)/lblrtm
 
-MODS = phys_consts lblparams struct_types solar_cycle planet_earth fastfmt linecache
+MODS = phys_consts lblparams struct_types solar_cycle planet_earth fastfmt linecache accsum
 SRCS = lblrtm oprop contnm xmerge testmm lblatm lbllow postsub pltlbl \
        lbldum solar nonlte fftscn util_gfortran
 OBJS = $(addprefix $(BUILD)/,$(addsuffix .o,$(MODS) $(SRCS)))
@@ -17,7 +17,7 @@ $(BIN): $(OBJS)
 	$(FC) $(FCFLAGS) -o $@ $^
 
 # module sources first (they produce .mod files used by the rest)
-$(BUILD)/phys_consts.o $(BUILD)/lblparams.o $(BUILD)/struct_types.o $(BUILD)/solar_cycle.o $(BUILD)/fastfmt.o $(BUILD)/linecache.o: $(BUILD)/%.o: src/%.f90 | $(BUILD)
+$(BUILD)/phys_consts.o $(BUILD)/lblparams.o $(BUILD)/struct_types.o $(BUILD)/solar_cycle.o $(BUILD)/fastfmt.o $(BUILD)/linecache.o $(BUILD)/accsum.o: $(BUILD)/%.o: src/%.f90 | $(BUILD)
 	$(FC) -c $(FCFLAGS) -J$(BUILD) -I$(BUILD) $< -o $@
 $(BUILD)/planet_earth.o: src/planet_earth.f90 $(BUILD)/phys_consts.o | $(BUILD)
 	$(FC) -c $(FCFLAGS) -J$(BUILD) -I$(BUILD) $< -o $@
