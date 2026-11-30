@@ -32,3 +32,27 @@ real(4) function get_vcen4(default)
   real(8), external :: get_vcenter
   get_vcen4 = real(get_vcenter(default), 4)
 end function get_vcen4
+
+! generic tunable: FASTER_LBLRTM_<name> (real), else default
+real(8) function get_flparam(name, default)
+  implicit none
+  character(len=*), intent(in) :: name
+  real(8), intent(in) :: default
+  character(len=64) :: s
+  integer :: el, ios
+  real(8) :: v
+  get_flparam = default
+  call get_environment_variable('FASTER_LBLRTM_'//trim(name), s, el)
+  if (el > 0) then
+    read (s(1:el), *, iostat=ios) v
+    if (ios == 0) get_flparam = v
+  end if
+end function get_flparam
+
+real(4) function get_flparam4(name, default)
+  implicit none
+  character(len=*), intent(in) :: name
+  real(4), intent(in) :: default
+  real(8), external :: get_flparam
+  get_flparam4 = real(get_flparam(name, real(default, 8)), 4)
+end function get_flparam4

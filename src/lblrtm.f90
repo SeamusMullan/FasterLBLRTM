@@ -2065,6 +2065,7 @@
      &                LINCNT,ILINLC,ILINNL,IREC,IRECTL,HID1(2),LSTWDL   
 !                                                                       
       DIMENSION FILDUM(2),FILDU1(2) 
+      INTEGER IWORKER,LPOK,LPNW,LPLAY,LP_NW 
       DIMENSION NTAN(160) 
 !                                                                       
       EQUIVALENCE (XID(1),FILDUM(1)) , (XI1(1),FILDU1(1)) 
@@ -2097,6 +2098,7 @@
       IANT = 0 
       JPATHL = 0 
 !                                                                       
+      IWORKER = -1 
       IBUF = 1 
       JEMIT = 0 
 !                                                                       
@@ -3631,7 +3633,13 @@
                            LAYHDR = LAYER 
                            CALL OPPATH 
                            NLAYHD = NLAYER 
-                           CALL OPDPTH (MPTS) 
+!     FasterLBLRTM: layer-parallel optical depths (FASTER_LBLRTM_LAYER_THREADS)
+                           IF (LAYER.EQ.1) CALL LP_INIT (NLAYER,IPR,KFILE,   &
+     &                        MFILE,LFILE,LNFIL4,LINFIL,IWORKER)            
+                           IF (IWORKER.GT.0) GO TO 7000 
+                           LPOK = 0 
+                           IF (IWORKER.EQ.0) CALL LP_ATTACH (KFILE,LAYER,LPOK) 
+                           IF (LPOK.EQ.0) CALL OPDPTH (MPTS) 
                            REWIND KFILE 
                            REWIND MFILE 
                            REWIND LFILE 
@@ -4037,9 +4045,27 @@
                            REWIND LFILE 
                            GO TO 160 
 !                                                                       
-  170                      IF (IMRG.GE.23.AND.IMRG.LE.28) CALL FLTPRT ( &
+  170                      IF (IWORKER.EQ.0) CALL LP_FINISH (KFILE) 
+                           IF (IMRG.GE.23.AND.IMRG.LE.28) CALL FLTPRT ( &
                            NFILE)                                       
 !                                                                       
+                           RETURN 
+!                                                                       
+!     FasterLBLRTM: worker process for layer-parallel optical depths     
+ 7000                      CONTINUE 
+                           CALL LP_CHILD_PREP (IPR,LINFIL,LNFIL4) 
+                           LPNW = LP_NW() 
+                           DO 7010 LPLAY = IWORKER, NLAYER, LPNW 
+                              LAYER = LPLAY 
+                              LAYHDR = LAYER 
+                              CALL OPPATH 
+                              NLAYHD = NLAYER 
+                              CALL LP_CHILD_OPEN (KFILE,LAYER) 
+                              REWIND KFILE 
+                              CALL OPDPTH (MPTS) 
+                              CALL LP_CHILD_DONE (KFILE,LAYER) 
+ 7010                      CONTINUE 
+                           CALL LP_CHILD_EXIT (LNFIL4) 
                            RETURN 
 !                                                                       
   900 FORMAT ('1') 
@@ -6226,7 +6252,7 @@
             DVR4 = ALFAV4/SAMPLE 
             IF (ILNFLG.EQ.1) WRITE(16) LAYRS, DVR4 
          ENDIF 
-         BOUND4 = 25. 
+         BOUND4 = GET_FLPARAM4('BOUND4',25.) 
          IF (ILBLF4.EQ.2.AND.IPFLAG.EQ.1) BOUND4 = 5. 
          IPTS4 = BOUND4/DVR4 
 !                                                                       
