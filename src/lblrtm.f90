@@ -5403,7 +5403,7 @@
 !                                                                       
 !     3.58115E-07 = SQRT( 2.* LOG(2.)*AVOGAD*BOLTZ/(CLIGHT*CLIGHT) )    
 !                                                                       
-         ADBAR = 3.58115E-07*(0.5*(V1+V2))*SQRT(TAVEL(L)/AVMASS) 
+         ADBAR = 3.58115E-07*GET_VCEN4(0.5D0*(V1+V2))*SQRT(TAVEL(L)/AVMASS) 
          ADBL(L) = ADBAR 
          AVBAR = 0.5*(ALBAR+SQRT(ALBAR*ALBAR+4.*ADBAR*ADBAR)) 
 !                                                                       

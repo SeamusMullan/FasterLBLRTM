@@ -76,13 +76,54 @@ scripts/regress.sh                    # all cases vs the baseline binary
 `tests/fuzz_fastfmt.f90` and `tests/fuzz_accsum.f90` fuzz the two
 bit-exactness claims.
 
+## Using more than one core
+
+**Exact, recommended: run independent LBLRTM jobs concurrently.** One job is
+single-threaded, but separate jobs (e.g. molecfit's separate spectral ranges,
+or separate targets) do not interact and scale almost linearly. Measured on
+the 1000-1200 cm-1 case, 8-core / 16-thread CPU:
+
+| Concurrent jobs | Wall | Throughput vs one exact job at a time |
+|---:|---:|---:|
+| 1 | 2.0 s | 1.0x |
+| 4 | 2.0 s | 3.7x |
+| 8 | 2.3 s | 6.7x |
+| 16 | 3.9 s | 7.9x |
+
+Results are identical to a single run. (Stock molecfit launches its ranges one
+after another, so this needs a driver or a patched molecfit; not done here.)
+
+**Experimental, off by default: spectral-chunk driver** (`wrapper/lblrtm`).
+Splits one run's wavenumber range into sub-ranges, runs them in parallel and
+stitches `TAPE27`/`TAPE28`. Enable with `FASTER_LBLRTM_THREADS=N`. Install the
+exact binary as `lblrtm.exact` next to the driver, which is installed as
+`lblrtm`. It is **not exact** and I would not use it for anything you cannot
+re-check:
+
+* LBLRTM samples every layer on a grid anchored at the start of the run, so a
+  sub-range samples each layer at a different phase. Raw spectra differ from
+  the full run by ~1e-3 to 5e-3 of the maximum; after Gaussian convolution
+  (`tests/compare_convolved.py`) the max difference is 1e-4 to 4e-3 depending
+  on band and resolution (worst case: 4.3 um band, FWHM 0.02 cm-1: 1.6e-3
+  on TAPE28, 4.4e-3 on TAPE27). That is 10-40x the noise floor of the exact
+  build. The first chunk is identical to the full run; the error comes from
+  the shifted grid origin, not from the seams.
+* Gain is small because every chunk re-processes +-25 cm-1 of line wings:
+  1.4x (2300-2400 cm-1), 2.1x (650-800 cm-1), 2.9x (1000-1200 cm-1) at 8
+  threads, vs 6-8x for running jobs concurrently.
+* The driver passes the full range's centre to each chunk
+  (`FASTER_LBLRTM_VCENTER`) so all chunks use the full run's output spacing
+  `DV`; without it, one chunk picked a different `DV`.
+* Anything other than "one calculation job + one PL=1 plot job" falls back to
+  a plain exact run.
+
 ## Not done yet
 
-* **Threading / GPU.** Hot spots are `convf4_` and `cnvfnv_` (~45% of time).
-  `CONVF4` rejects weak lines using the *running* line sum, so splitting its
-  line loop across threads would change results; `CNVFNV` is called ~9 us at a
-  time. Real parallelism needs a higher-level split (spectral sub-ranges or
-  layers) and is not exact by construction.
+* **GPU.** Hot spots are `convf4_` and `cnvfnv_` (~45% of time) but they are
+  called thousands of times with tiny work per call; `CONVF4` also rejects weak
+  lines using the *running* line sum, so its line loop cannot be split without
+  changing results. A GPU port would need LBLRTM restructured around batched
+  layers and panels.
 * **LNFL** takes ~19 s per new spectral range (formatted parse of a 771 MB
   ASCII file). Unchanged.
 * Only the single-precision gfortran build is validated.

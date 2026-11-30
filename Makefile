@@ -8,7 +8,7 @@ BIN      ?= $(BUILD)/lblrtm
 
 MODS = phys_consts lblparams struct_types solar_cycle planet_earth fastfmt linecache accsum
 SRCS = lblrtm oprop contnm xmerge testmm lblatm lbllow postsub pltlbl \
-       lbldum solar nonlte fftscn util_gfortran
+       lbldum solar nonlte fftscn util_gfortran vcenter
 OBJS = $(addprefix $(BUILD)/,$(addsuffix .o,$(MODS) $(SRCS)))
 
 all: $(BIN)

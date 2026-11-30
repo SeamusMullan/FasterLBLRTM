@@ -1,0 +1,320 @@
+#!/usr/bin/env python3
+"""FasterLBLRTM spectral-chunk parallel driver (OPTIONAL, NOT bit-exact).
+
+Drop-in for the `lblrtm` executable. By default (FASTER_LBLRTM_THREADS unset
+or 1) it just execs the exact binary `lblrtm.exact` that sits next to it.
+
+With FASTER_LBLRTM_THREADS=N (or "auto") and a TAPE5 of the simple shape
+molecfit writes  (one calculation job + one PL=1 ASCII plot job), it splits
+the spectral range into sub-ranges, runs them concurrently with the exact
+binary, and stitches the ASCII outputs (TAPE27/TAPE28/...) back together.
+
+Accuracy: every layer's internal grid spacing DV depends on the lines in the
+processed range, so a sub-range run is not bit-identical to the full run.
+Raw spectra differ by up to ~1e-3..5e-3 of the maximum at the sharpest
+lines; after convolution with an instrument line-spread function the
+difference drops to ~1e-4 (see README). Use the exact mode when in doubt.
+
+Anything this driver does not fully understand falls back to one exact run.
+Environment:
+  FASTER_LBLRTM_THREADS   N | auto | 1 (default 1 = exact)
+  FASTER_LBLRTM_MINWIDTH  minimum chunk width in cm-1 (default 25)
+  FASTER_LBLRTM_OVERLAP   overlap on each side of a seam, cm-1 (default 0.2)
+  FASTER_LBLRTM_VERBOSE   1 = log decisions to stderr
+"""
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+from concurrent.futures import ThreadPoolExecutor
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+EXACT = os.path.join(HERE, "lblrtm.exact")
+VERBOSE = os.environ.get("FASTER_LBLRTM_VERBOSE", "0") == "1"
+
+
+def log(msg):
+    if VERBOSE:
+        sys.stderr.write("[lblrtm-par] %s\n" % msg)
+
+
+def run_exact():
+    os.execv(EXACT, [EXACT] + sys.argv[1:])
+
+
+def nthreads():
+    v = os.environ.get("FASTER_LBLRTM_THREADS", "1").strip().lower()
+    if v == "auto":
+        return os.cpu_count() or 1
+    try:
+        return max(1, int(v))
+    except ValueError:
+        return 1
+
+
+# ---------------------------------------------------------------- TAPE5 ----
+OPT_RE = re.compile(r"^\s*(?:[A-Z]{2}=\S+\s+)+")
+
+
+def parse_opts(line):
+    d = {}
+    for tok in line.split():
+        if "=" in tok:
+            k, _, v = tok.partition("=")
+            d[k] = v
+    return d
+
+
+def num(s):
+    return float(s.replace("D", "E").replace("d", "e"))
+
+
+def fmt_v(v):
+    """10-character fixed field with as many decimals as fit."""
+    for dec in (5, 4, 3, 2, 1, 0):
+        s = "%10.*f" % (dec, v)
+        if len(s) == 10:
+            return s
+        if len(s) < 10:
+            return s.rjust(10)
+    raise ValueError("wavenumber too large")
+
+
+class Plan:
+    pass
+
+
+def analyse(lines):
+    """Return a Plan or None if the TAPE5 is not of the supported shape."""
+    opt_idx = [i for i, l in enumerate(lines) if re.match(r"^\s*HI=", l)]
+    if len(opt_idx) != 2:
+        return None
+    calc_i, plot_i = opt_idx
+    c = parse_opts(lines[calc_i])
+    p = parse_opts(lines[plot_i])
+    if c.get("HI", "0") == "0" or c.get("PL") != "0":
+        return None
+    if any(c.get(k, "0") != "0" for k in ("SC", "FI", "TS", "AE") if k in c):
+        return None
+    if p.get("HI") != "0" or p.get("PL") != "1":
+        return None
+    if any(p.get(k, "0") != "0" for k in ("SC", "FI", "TS", "AE", "HI", "F4", "CN")):
+        return None
+    # record 1.3 follows the options line
+    r13 = lines[calc_i + 1]
+    try:
+        c1, c2 = num(r13[0:10]), num(r13[10:20])
+    except ValueError:
+        return None
+    # plot cards: after options line comes a title line, then pairs until "-1"
+    cards = []
+    i = plot_i + 2
+    while i + 1 < len(lines) and not lines[i].lstrip().startswith("-1"):
+        cards.append((i, i + 1))
+        i += 2
+    if not cards or i >= len(lines) or not lines[i].lstrip().startswith("-1"):
+        return None
+    units = []
+    prange = None
+    for a, b in cards:
+        try:
+            v1, v2 = num(lines[a][0:10]), num(lines[a][10:20])
+            unit = int(lines[b].split()[-1])
+        except (ValueError, IndexError):
+            return None
+        if prange is None:
+            prange = (v1, v2)
+        elif abs(prange[0] - v1) > 1e-6 * max(1, abs(v1)) or abs(prange[1] - v2) > 1e-6 * max(1, abs(v2)):
+            return None
+        units.append(unit)
+    pl = Plan()
+    pl.calc_i, pl.plot_cards, pl.units = calc_i, cards, units
+    pl.c1, pl.c2 = c1, c2
+    pl.p1, pl.p2 = prange
+    if not (pl.p2 > pl.p1 and pl.c2 > pl.c1):
+        return None
+    if pl.p1 < pl.c1 - 1e-3 * (pl.c2 - pl.c1) or pl.p2 > pl.c2 + 1e-3 * (pl.c2 - pl.c1):
+        return None
+    return pl
+
+
+def chunk_tape5(lines, plan, a, b, ca, cb):
+    """TAPE5 text for a sub-range: calc range [ca,cb], plot range [a,b]."""
+    L = list(lines)
+    L[plan.calc_i + 1] = fmt_v(ca) + fmt_v(cb) + L[plan.calc_i + 1][20:]
+    for i, _ in plan.plot_cards:
+        L[i] = fmt_v(a) + fmt_v(b) + L[i][20:]
+    return "\n".join(L)
+
+
+# --------------------------------------------------------------- merging ----
+DATA_RE = re.compile(r"^\s*(\d+\.\d+)\s+(\S+)\s*$")
+
+
+LINE = 42   # (3X,F15.8,4X,1P,G19.8E3) + newline
+
+
+def header_end(buf):
+    """byte offset of the first data line, scanning only the header lines"""
+    pos = 0
+    n = len(buf)
+    while pos < n:
+        e = buf.find(b"\n", pos)
+        if e < 0:
+            e = n
+        if DATA_RE.match(buf[pos:e].decode("latin-1")):
+            return pos
+        pos = e + 1
+    raise ValueError("no data lines")
+
+
+def wn_at(buf, off, i):
+    return float(buf[off + i * LINE + 3: off + i * LINE + 18])
+
+
+def lower_bound(buf, off, count, x):
+    lo, hi = 0, count
+    while lo < hi:
+        mid = (lo + hi) // 2
+        if wn_at(buf, off, mid) < x:
+            lo = mid + 1
+        else:
+            hi = mid
+    return lo
+
+
+def check_fixed(buf, off, count):
+    """all sampled data lines have the fixed 42-byte layout"""
+    step = max(1, count // 64)
+    for i in range(0, count, step):
+        if buf[off + i * LINE + LINE - 1: off + i * LINE + LINE] != b"\n" and i != count - 1:
+            return False
+        if buf[off + i * LINE + 3: off + i * LINE + 18].strip() == b"":
+            return False
+    return True
+
+
+def merge(unit, chunk_dirs, bounds, p1, p2, outdir):
+    name = "TAPE%d" % unit
+    out = []
+    end_nl = True
+    for k, d in enumerate(chunk_dirs):
+        with open(os.path.join(d, name), "rb") as fh:
+            buf = fh.read()
+        off = header_end(buf)
+        end_nl = buf.endswith(b"\n")
+        body = len(buf) - off + (0 if end_nl else 1)
+        if body % LINE != 0:
+            raise ValueError("variable-width data lines in " + name)
+        count = body // LINE
+        if not check_fixed(buf, off, count):
+            raise ValueError("unexpected line layout in " + name)
+        a = 0 if k == 0 else lower_bound(buf, off, count, bounds[k - 1])
+        b = count if k == len(chunk_dirs) - 1 else lower_bound(buf, off, count, bounds[k])
+        if k == 0:
+            hdr = buf[:off].decode("latin-1")
+            hdr = re.sub(r"(V2 =\s*)[0-9.]+", lambda m: m.group(1) + ("%.6f" % p2), hdr)
+            out.append(hdr.encode("latin-1"))
+        end = off + b * LINE
+        if b == count and not end_nl:
+            end -= 1
+        out.append(buf[off + a * LINE: end])
+    data = b"".join(out)
+    if not end_nl and data.endswith(b"\n"):
+        data = data[:-1]
+    with open(os.path.join(outdir, name), "wb") as fh:
+        fh.write(data)
+
+
+# ------------------------------------------------------------------ main ----
+def main():
+    n = nthreads()
+    if n <= 1 or not os.path.exists("TAPE5"):
+        run_exact()
+    with open("TAPE5", "r", errors="replace") as fh:
+        lines = fh.read().split("\n")
+    plan = analyse(lines)
+    if plan is None:
+        log("TAPE5 not a supported shape -> exact run")
+        run_exact()
+    width = plan.p2 - plan.p1
+    minw = float(os.environ.get("FASTER_LBLRTM_MINWIDTH", "25"))
+    ov = float(os.environ.get("FASTER_LBLRTM_OVERLAP", "0.2"))
+    nch = int(min(n, width // minw))
+    if nch < 2:
+        log("range too narrow to split (%.1f cm-1) -> exact run" % width)
+        run_exact()
+    edges = [plan.p1 + width * i / nch for i in range(nch + 1)]
+    log("splitting %.3f-%.3f cm-1 into %d chunks" % (plan.p1, plan.p2, nch))
+
+    # memory guard: every process caches TAPE3 in RAM
+    env = dict(os.environ)
+    try:
+        sz = os.stat("TAPE3").st_size
+        if sz * nch > 6 * 2**30:
+            env["FASTER_LBLRTM_NO_LINECACHE"] = "1"
+    except OSError:
+        pass
+
+    cwd = os.getcwd()
+    work = tempfile.mkdtemp(prefix=".fl_par_", dir=cwd)
+    skip = {"TAPE5", "TAPE6", "TAPE7", "TAPE9", "TAPE10", "TAPE11", "TAPE12"} | \
+           {"TAPE%d" % u for u in plan.units}
+    dirs = []
+    try:
+        for k in range(nch):
+            d = os.path.join(work, "c%d" % k)
+            os.makedirs(d)
+            for f in os.listdir(cwd):
+                if f in skip or f.startswith(".fl_par_"):
+                    continue
+                src = os.path.join(cwd, f)
+                os.symlink(os.path.realpath(src), os.path.join(d, f))
+            a = edges[k] - (ov if k > 0 else 0.0)
+            b = edges[k + 1] + (ov if k < nch - 1 else 0.0)
+            ca = plan.c1 if k == 0 else a
+            cb = plan.c2 if k == nch - 1 else b
+            with open(os.path.join(d, "TAPE5"), "w") as fh:
+                fh.write(chunk_tape5(lines, plan, a, b, ca, cb))
+            dirs.append(d)
+
+        # make every chunk derive its layer DV from the FULL range's centre,
+        # so all chunks (and the full run) share one DV set / output spacing
+        env["FASTER_LBLRTM_VCENTER"] = repr(0.5 * (plan.c1 + plan.c2))
+
+        def job(d):
+            r = subprocess.run([EXACT], cwd=d, env=env, stdout=subprocess.PIPE,
+                               stderr=subprocess.PIPE)
+            return r.returncode, r.stdout, r.stderr
+
+        t0 = time.time()
+        with ThreadPoolExecutor(max_workers=n) as ex:
+            results = list(ex.map(job, dirs))
+        log('chunks done in %.2fs' % (time.time() - t0))
+        t0 = time.time()
+        if any(rc != 0 for rc, _, _ in results):
+            log("a chunk failed -> exact run")
+            shutil.rmtree(work, ignore_errors=True)
+            run_exact()
+        for u in sorted(set(plan.units)):
+            merge(u, dirs, edges[1:-1], plan.p1, plan.p2, cwd)
+        log('merge %.2fs' % (time.time() - t0))
+        # logs: keep the first chunk's TAPE6/TAPE7 (representative)
+        for f in ("TAPE6", "TAPE7"):
+            if os.path.exists(os.path.join(dirs[0], f)):
+                shutil.copyfile(os.path.join(dirs[0], f), os.path.join(cwd, f))
+        sys.stdout.write(results[0][1].decode(errors="replace"))
+        sys.stderr.write(results[0][2].decode(errors="replace"))
+    except Exception as e:  # noqa: BLE001 - never lose the user's run
+        log("driver error %r -> exact run" % (e,))
+        shutil.rmtree(work, ignore_errors=True)
+        run_exact()
+    shutil.rmtree(work, ignore_errors=True)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
