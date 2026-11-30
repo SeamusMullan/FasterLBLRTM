@@ -216,13 +216,19 @@
       DATA i_4 / 4 / 
 !                                                                       
       DIMENSION IARRAY(IWORDS) 
+      LOGICAL RF_ACTIVE 
 !                                                                       
       IEOF = 1 
 !                                                                       
 !#    BUFFER IN (IFILE,1) (IARRAY(ILO),IARRAY(IHI))                     
 !#    IF (UNIT(IFILE).EQ.0.) GO TO 10                                   
 !                                                                       
-      READ (IFILE,END=10,ERR=10) IARRAY 
+      IF (RF_ACTIVE(IFILE)) THEN 
+         CALL RF_IN(IFILE,IARRAY,IWORDS,IEOF) 
+         IF (IEOF.EQ.0) GO TO 10 
+      ELSE 
+         READ (IFILE,END=10,ERR=10) IARRAY 
+      ENDIF 
       ITEST = MIN(IWORDS,i_4) 
       IF (IARRAY(ITEST).EQ.-99) IEOF = -99 
 !                                                                       
@@ -284,10 +290,15 @@
 !     IFILE IS THE FILE DESIGNATION                                     
 !                                                                       
       DIMENSION IARRAY(IWORDS) 
+      LOGICAL RF_ACTIVE 
 !                                                                       
 !#    BUFFER OUT (IFILE,1) (IARRAY(ILO),IARRAY(IHI))                    
 !#    IF (UNIT(IFILE).EQ.0.) STOP ' ERROR IN BUFOUT '                   
 !                                                                       
+      IF (RF_ACTIVE(IFILE)) THEN 
+         CALL RF_OUT(IFILE,IARRAY,IWORDS) 
+         RETURN 
+      ENDIF 
       WRITE (IFILE) IARRAY 
 !                                                                       
       RETURN 

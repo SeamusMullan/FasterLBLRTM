@@ -3624,6 +3624,7 @@
 !                                                                       
 !    START OF LOOP OVER LAYERS                    IMRG=0                
 !                                                                       
+                           CALL RF_BEGIN 
                            IF (2*(NLAYER/2).NE.NLAYER) GO TO 30 
                            MSTOR = MFILE 
                            MFILE = LFILE 
@@ -3631,6 +3632,7 @@
    30                      LAYER = LAYER+1 
                            CALL LP_MARK (4) 
                            REWIND KFILE 
+                           CALL RF_REWIND (KFILE) 
                            LAYHDR = LAYER 
                            CALL OPPATH 
                            CALL LP_MARK (1) 
@@ -3646,6 +3648,9 @@
                            REWIND KFILE 
                            REWIND MFILE 
                            REWIND LFILE 
+                           CALL RF_REWIND (KFILE) 
+                           CALL RF_REWIND (MFILE) 
+                           CALL RF_REWIND (LFILE) 
                            CALL XMERGE (NPTS,LFILE,MFILE,JPATHL) 
                            CALL LP_MARK (3) 
                            IF (LAYER.EQ.NLAYER) GO TO 170 
@@ -4051,6 +4056,7 @@
 !                                                                       
   170                      CALL LP_MARK (9) 
                            IF (IWORKER.EQ.0) CALL LP_FINISH (KFILE) 
+                           CALL RF_END 
                            IF (IMRG.GE.23.AND.IMRG.LE.28) CALL FLTPRT ( &
                            NFILE)                                       
 !                                                                       

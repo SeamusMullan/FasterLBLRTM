@@ -21,6 +21,7 @@
 ! layer serially in the parent.
 module layerpar
   use iso_c_binding
+  use ramfile, only: rf_active_m, rf_attach_m, rf_detach_m, rf_reset_m, rf_dump_m
   implicit none
   private
   public :: lp_init_m, lp_attach_m, lp_finish_m, lp_nw_m
@@ -285,13 +286,17 @@ contains
       end if
       dummy = c_usleep(200)
     end do
+    if (rf_active_m(kfile)) then
+      call rf_attach_m(kfile, trim(fn), ok)       ! mmap the worker's RAM image
+      if (verbose .and. (layer == 1 .or. layer == nlay)) call tlog('attached layer')
+      return
+    end if
     ! drop the previously attached layer file, attach this one as KFILE
     close (kfile, status='delete', iostat=ios)
     open (unit=kfile, file=trim(fn), status='old', form='unformatted', iostat=ios)
     if (ios /= 0) return
     attached = fn
     ok = 1
-    if (verbose .and. (layer == 1 .or. layer == nlay)) call tlog('attached layer')
   end subroutine lp_attach_m
 
   ! Parent, after the last layer: reap workers, restore KFILE = TAPE10.
@@ -300,11 +305,15 @@ contains
     integer :: ios
     if (nw < 1 .or. iamworker /= 0) return
     call tlog('last layer merged; reaping')
-    close (kfile, status='delete', iostat=ios)
+    if (rf_active_m(kfile)) then
+      call rf_detach_m(kfile)
+    else
+      close (kfile, status='delete', iostat=ios)
+    end if
     call reap_all()
     call rm_claims()
     call tlog('workers reaped')
-    open (unit=kfile, file='TAPE10', status='unknown', form='unformatted', iostat=ios)
+    if (.not. rf_active_m(kfile)) open (unit=kfile, file='TAPE10', status='unknown', form='unformatted', iostat=ios)
     nw = 0
     attached = ' '
   end subroutine lp_finish_m
@@ -332,16 +341,25 @@ contains
   subroutine lp_child_open_m(kfile, layer)
     integer, intent(in) :: kfile, layer
     integer :: ios
-    close (kfile, iostat=ios)
-    open (unit=kfile, file=trim(lname(layer, .true.)), status='replace', &
-          form='unformatted', iostat=ios)
+    if (rf_active_m(kfile)) then
+      call rf_reset_m(kfile)
+    else
+      close (kfile, iostat=ios)
+      open (unit=kfile, file=trim(lname(layer, .true.)), status='replace', &
+            form='unformatted', iostat=ios)
+    end if
     call tlog('worker start layer '//itoa(layer))
   end subroutine lp_child_open_m
 
   subroutine lp_child_done_m(kfile, layer)
     integer, intent(in) :: kfile, layer
     integer :: ios
-    close (kfile, iostat=ios)
+    call tlog('worker opdpth finished '//itoa(layer))
+    if (rf_active_m(kfile)) then
+      call rf_dump_m(kfile, trim(lname(layer, .true.)))
+    else
+      close (kfile, iostat=ios)
+    end if
     call rename(trim(lname(layer, .true.)), trim(lname(layer, .false.)), ios)
     call tlog('worker done  layer '//itoa(layer))
   end subroutine lp_child_done_m
