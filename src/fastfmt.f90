@@ -365,6 +365,7 @@ contains
     integer(c_int), allocatable :: pids(:)
     logical :: failed
     integer :: k
+    real(4), allocatable :: yy2(:)
     character(len=42*1024), pointer :: blocks(:)
 
     if (npan == 0 .or. iu /= dunit) return
@@ -414,7 +415,11 @@ contains
     if (failed) then
       ! serial fallback: exactly the immediate-mode path
       do k = 1, npan
-        call write_panel(iu, pv1(k), pdv(k), pnlo(k), pn(k), ystore(pyoff(k) + 1:))
+        ! write_panel indexes yy by the absolute point number ii = nlo..npts
+        allocate (yy2(pn(k)))
+        yy2(pnlo(k):pn(k)) = ystore(pyoff(k) + 1: pyoff(k) + (pn(k) - pnlo(k) + 1))
+        call write_panel(iu, pv1(k), pdv(k), pnlo(k), pn(k), yy2)
+        deallocate (yy2)
       end do
     end if
     call pstamp('written')
