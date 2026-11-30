@@ -26,6 +26,7 @@ program fuzz
       bits = int(ishft(int(u*2.0d0**31, 8), 0), 4)               ! random bit patterns
       y = transfer(bits, y)
     case (4); i = 1 + int(mod(n/6_8, 24_8)); y = special(i)
+      if (mod(n,5_8) == 0) y = 0.0
       if (u > 0.5d0) y = nearest(y, 1.0) 
       if (u > 0.75d0) y = nearest(y, -1.0)
     case default; y = real(10.0d0**(-1.5d0 + 2.0d0*u), 4)         ! around the 0.1..10 F zone

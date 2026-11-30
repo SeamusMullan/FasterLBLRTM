@@ -25,7 +25,7 @@ module layerpar
   implicit none
   private
   public :: lp_init_m, lp_attach_m, lp_finish_m, lp_nw_m
-  public :: lp_claim_m, lp_mark_m
+  public :: lp_claim_m, lp_mark_m, lp_t0_m, lp_log_m
   public :: lp_child_prep_m, lp_child_open_m, lp_child_done_m, lp_child_exit_m
 
   interface
@@ -133,6 +133,19 @@ contains
     if (allowed_cpus < 1) allowed_cpus = 1
   end function allowed_cpus
 
+  subroutine lp_t0_m()
+    character(len=16) :: envv
+    integer :: el
+    call get_environment_variable('FASTER_LBLRTM_VERBOSE', envv, el)
+    verbose = (el > 0)
+    call system_clock(t0, trate)
+  end subroutine lp_t0_m
+
+  subroutine lp_log_m(msg)
+    character(len=*), intent(in) :: msg
+    call tlog(msg)
+  end subroutine lp_log_m
+
   function itoa(i) result(s)
     integer, intent(in) :: i
     character(len=12) :: s
@@ -205,8 +218,7 @@ contains
     n = min(n, nlayer, MAXW)
     ppid = int(c_getpid())
     nlay = nlayer
-    call system_clock(t0, trate)
-    t0 = t0 - int(real(0)*trate)
+    if (t0 == 0) call system_clock(t0, trate)
     ! make sure no unwritten buffers are duplicated into the children
     do u = 1, 99
       inquire (unit=u, opened=op)
@@ -432,3 +444,14 @@ subroutine lp_mark(id)
   integer :: id
   call lp_mark_m(id)
 end subroutine lp_mark
+
+subroutine lp_t0()
+  use layerpar
+  call lp_t0_m()
+end subroutine lp_t0
+
+subroutine lp_log(msg)
+  use layerpar
+  character(len=*) :: msg
+  call lp_log_m(msg)
+end subroutine lp_log

@@ -259,26 +259,55 @@ contains
     end if
   end subroutine rf_detach_m
 
-  ! Write the RAM contents back into the real files, in Fortran record format.
+  ! Write the RAM contents back into the real files in gfortran's unformatted
+  ! sequential format (4-byte record markers, -frecord-marker=4): the exact
+  ! image the original Fortran WRITEs would have produced.
   subroutine rf_end_m()
-    integer :: u, ios
-    integer(8) :: pos
+    integer :: u, ios, nrec
+    integer(8) :: pos, o, total, done
     integer(4) :: hdr
-    integer(4), pointer :: src(:)
+    integer(1), allocatable, target :: img(:)
+    character(len=256) :: fn
+    integer(c_int) :: fd, r
+    integer(c_long) :: w
     do u = UBEG, UEND
       if (.not. rf(u)%on) cycle
-      rewind (u, iostat=ios)
+      fn = ' '
+      inquire (unit=u, name=fn)
+      ! size of the on-disk image: each record gains a trailing marker
+      nrec = 0
       pos = 0
       do while (pos + 4 <= rf(u)%n)
         hdr = transfer(rf(u)%p(pos + 1: pos + 4), hdr)
-        if (hdr > 0) then
-          call c_f_pointer(c_loc(rf(u)%p(pos + 5)), src, [hdr / 4])
-          write (u, iostat=ios) src(1:hdr / 4)
-        else
-          write (u, iostat=ios)
-        end if
+        nrec = nrec + 1
         pos = pos + 4_8 + int(hdr, 8)
       end do
+      total = rf(u)%n + 4_8 * nrec
+      if (nrec > 0 .and. len_trim(fn) > 0) then
+        close (u, iostat=ios)
+        allocate (img(total))
+        pos = 0; o = 0
+        do while (pos + 4 <= rf(u)%n)
+          hdr = transfer(rf(u)%p(pos + 1: pos + 4), hdr)
+          img(o + 1: o + 4) = rf(u)%p(pos + 1: pos + 4)               ! leading marker
+          if (hdr > 0) img(o + 5: o + 4 + hdr) = rf(u)%p(pos + 5: pos + 4 + hdr)
+          img(o + 5 + hdr: o + 8 + hdr) = rf(u)%p(pos + 1: pos + 4)   ! trailing marker
+          pos = pos + 4_8 + int(hdr, 8)
+          o = o + 8_8 + int(hdr, 8)
+        end do
+        fd = c_open3(trim(fn)//c_null_char, int(z'241', c_int), int(o'644', c_int))
+        if (fd >= 0) then
+          done = 0
+          do while (done < total)
+            w = c_write(fd, c_loc(img(done + 1)), int(total - done, c_size_t))
+            if (w <= 0) exit
+            done = done + w
+          end do
+          r = c_close(fd)
+        end if
+        deallocate (img)
+        open (unit=u, file=trim(fn), status='old', form='unformatted', position='append', iostat=ios)
+      end if
       if (rf(u)%mapped .or. len_trim(rf(u)%mpath) > 0) call rf_detach_m(u)
       if (allocated(rf(u)%d)) deallocate (rf(u)%d)
       nullify (rf(u)%p)

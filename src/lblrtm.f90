@@ -653,6 +653,7 @@
       CXIDA(1) = CBLNK 
       READ (CXID,910) (XID(I),I=1,10) 
       READ (XID8,910) XID(10) 
+      CALL LP_T0 
       CALL LBLDAT(HDATE) 
       CALL FTIME (HTIME) 
       WRITE (IPR,915) XID,HDATE,HTIME 
@@ -1079,6 +1080,7 @@
 !                                                                       
       IF (IHIRAC+IATM+IMRG.GT.0)                                        &
      &    CALL XLAYER (MPTS,NPTS,LFILE,MFILE,NFILE)                     
+      CALL LP_LOG ('xlayer returned') 
 !                                                                       
       IF ((IAERSL.EQ.1.OR.IAERSL.EQ.7) .AND. (IEMIT.EQ.0)               &
      &                        .and. (ihirac+imrg.gt.0)) THEN            
@@ -1119,7 +1121,9 @@
 !                                                                       
       IF (IFILTR.EQ.1) CALL FLTRFN (MFILE) 
 !                                                                       
+      CALL LP_LOG ('before pltlbl') 
       IF (IPLOT.NE.0) CALL PLTLBL (IENDPL) 
+      CALL LP_LOG ('after pltlbl') 
 !                                                                       
    70 CONTINUE 
       CALL CPUTIM (TIME1) 
@@ -2099,6 +2103,7 @@
       JPATHL = 0 
 !                                                                       
       IWORKER = -1 
+      CALL LP_LOG ('xlayer entry') 
       IBUF = 1 
       JEMIT = 0 
 !                                                                       
@@ -4056,7 +4061,9 @@
 !                                                                       
   170                      CALL LP_MARK (9) 
                            IF (IWORKER.EQ.0) CALL LP_FINISH (KFILE) 
+                           CALL LP_LOG ('before rf_end') 
                            CALL RF_END 
+                           CALL LP_LOG ('after rf_end') 
                            IF (IMRG.GE.23.AND.IMRG.LE.28) CALL FLTPRT ( &
                            NFILE)                                       
 !                                                                       
