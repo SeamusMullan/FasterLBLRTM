@@ -14,7 +14,7 @@ OBJS = $(addprefix $(BUILD)/,$(addsuffix .o,$(MODS) $(SRCS)))
 all: $(BIN)
 
 $(BIN): $(OBJS)
-	$(FC) $(FCFLAGS) -o $@ $^
+	$(FC) $(FCFLAGS) -Wl,-rpath,'$$ORIGIN' -o $@ $^
 
 # module sources first (they produce .mod files used by the rest)
 $(BUILD)/phys_consts.o $(BUILD)/lblparams.o $(BUILD)/struct_types.o $(BUILD)/solar_cycle.o $(BUILD)/fastfmt.o $(BUILD)/linecache.o $(BUILD)/accsum.o $(BUILD)/ramfile.o: $(BUILD)/%.o: src/%.f90 | $(BUILD)
@@ -31,4 +31,18 @@ $(BUILD):
 
 clean:
 	rm -rf $(BUILD)
-.PHONY: all clean
+
+# Self-contained directory: the binary plus the gfortran runtime it needs
+# (the binary has rpath=$ORIGIN). Copy the whole directory; use $(DIST)/lblrtm
+# in place of molecfit's bin/lblrtm.
+DIST ?= dist
+dist: $(BIN)
+	mkdir -p $(DIST)
+	cp -f $(BIN) $(DIST)/lblrtm
+	for lib in libgfortran.so.5 libquadmath.so.0; do \
+	  f=$$($(FC) -print-file-name=$$lib); \
+	  if [ -f "$$f" ]; then cp -fL "$$f" $(DIST)/; fi; \
+	done
+	@echo "built $(DIST)/lblrtm"
+
+.PHONY: all clean dist
