@@ -11,119 +11,113 @@ See `LICENSE-AER.md`: research use only, keep the notice, no commercial use.
 
 ## Results
 
-Single thread, AMD Ryzen 7 5800X, gfortran 16. "Baseline" is the exact build
+AMD Ryzen 7 5800X (8 cores / 16 threads), gfortran 16. "Stock" is the build
 molecfit makes (`gfortran -frecord-marker=4`, i.e. no optimization flag).
+Test inputs use molecfit's own record 1.2 values (`SAMPLE=4`, `ALFAL0=0.04`,
+`DPTMIN=2e-4`, `DPTFAC=1e-3`; see `scripts/mkt5.py`), US standard atmosphere,
+41 layers, upwelling, `PL=1` ASCII output.
 
-| Case (US std atm, upwelling, PL=1 output) | Baseline | FasterLBLRTM | Speedup |
+| Band | Stock | FasterLBLRTM | Speedup |
 |---|---:|---:|---:|
-| 650-800 cm-1 (CO2 15 um, 195 MB line file) | 44.2 s | 3.9 s | 11.2x |
-| 1000-1200 cm-1 (AER example) | 14.1 s | 1.9 s | 7.4x |
-| 2300-2400 cm-1 (CO2 4.3 um) | 5.24 s | 0.63 s | 8.3x |
+| 4167-5263 cm-1 (molecfit's default window) | 10.6 s | 0.38 s | 28x |
+| 650-800 cm-1 (CO2 15 um, 195 MB line file) | 37.2 s | 0.72 s | 52x |
+| 1000-1200 cm-1 | 6.3 s | 0.27 s | 23x |
+| 2300-2400 cm-1 (CO2 4.3 um) | 4.2 s | 0.13 s | 32x |
+| 4200-4300 cm-1 | 0.57 s | 0.046 s | 12x |
 
-## What changed (and why it is safe)
-
-| Change | Effect | Numerics |
-|---|---|---|
-| `-O3`, AVX2/FMA (`x86-64-v3`), `-fno-trapping-math` | 2.6x | rounding-level only |
-| `CONVF4` inner loop rewritten branch-free so it vectorizes | ~1.5x | same maths; abscissae bit-identical (see `accsum`) |
-| `accsum`: closed-form, vectorized, **bit-exact** emulation of the float32 running sum `XJJ = XJJ + DVR4` | keeps the vector loop fast | bit-identical to the serial loop (fuzzed, 3M cases) |
-| `linecache`: line database (TAPE3) held in RAM instead of re-read ~77 times per run | 4.2 GB -> 0.4 GB of `read()` | identical data |
-| `fastfmt`: bulk formatter for the `PL=1` ASCII output | ~1.1 s on the 1000-1200 case | **byte-identical** text (fuzzed against libgfortran, 25M values) |
-| `CPUTIM` uses a vDSO clock instead of a syscall (called ~500k times) | ~0.2 s | only the CPU-time figures in `TAPE6` |
-| `VMIN` in `RDLIN` initialised | - | fixes an upstream uninitialised read (stack garbage at `-O0`) |
-
-`TAPE6` timing lines now report wall time since start rather than CPU time.
+On a single CPU (e.g. `taskset -c 0`) the same builds give 5-10x; the rest
+comes from using the other cores (see below). The program detects how many
+CPUs it may use.
 
 ## Accuracy
 
-Reference = the molecfit-equivalent baseline binary run on identical inputs.
-`tests/compare_spectra.py` reports `max|diff| / max|ref|` (tolerance 1e-3, the
-single-precision noise floor between compilers) and the worst pointwise
-relative difference where `|ref| > 1e-3 max|ref|`.
+Reference = the stock binary on identical inputs. `tests/compare_spectra.py`
+reports `max|diff| / max|ref|` (tolerance 1e-3, the single-precision noise
+floor between compilers):
 
-| Case | TAPE27 range-rel / pointwise | TAPE28 range-rel / pointwise |
+| Case | TAPE27 (radiance) | TAPE28 (transmittance) |
 |---|---|---|
-| 650-800 | 9.5e-5 / 1.7e-4 | 3.3e-5 / 3.8e-5 |
-| 1000-1200 | 1.8e-4 / 3.9e-4 | 5.9e-5 / 6.7e-5 |
-| 2300-2400 | 1.5e-4 / 3.0e-4 | 2.1e-5 / 2.3e-5 |
+| 4167-5263 | 8.2e-5 | 2.0e-4 |
+| 650-800 | 9e-5 | 3e-5 |
+| 1000-1200 | 1.8e-4 | 5.9e-5 |
 
-For scale: an *unmodified* `-O3` build differs from the `-O0` baseline by up
-to 1.3e-4 pointwise on the 2300-2400 case.
+For scale, an unmodified `-O3` build already differs from the stock `-O0`
+build by up to 1.3e-4 pointwise.
 
-## Build
+**All speed-ups below are numerically exact** (see "Verification"): the
+parallel, RAM-file and fast-output paths produce byte-identical `TAPE27` /
+`TAPE28` to the plain serial path. The only deviation from the stock binary is
+the rounding-level noise from `-O3`/FMA.
+
+## What changed
+
+| Change | Why it is safe |
+|---|---|
+| `-O3`, AVX2/FMA (`x86-64-v3`), `-fno-trapping-math` | rounding-level only |
+| `CONVF4` inner loop rewritten branch-free (vectorizes) | same maths; abscissae kept bit-identical by `accsum` |
+| `accsum`: closed-form bit-exact emulation of the float32 running sum `XJJ = XJJ + DVR4` | fuzzed against the serial loop, 3M cases |
+| `linecache`: line file (TAPE3) `mmap`ped once instead of re-read ~77 times | same data |
+| **Layer-parallel optical depths** (`layerpar`): `fork`ed workers compute the expensive `OPDPTH` for layers while the parent merges layers in order | `OPDPTH` of a layer does not depend on other layers; merge order unchanged |
+| `ramfile`: the per-layer files (`TAPE10/11/12`) live in RAM during the layer loop; written back at exit in gfortran's on-disk format | same records, same semantics |
+| `fastfmt`: bulk, exact (128-bit integer rounding) formatter for the `PL=1` ASCII plot lines, formatted by forked workers into a shared buffer | byte-identical text; fuzzed against libgfortran, 25M values |
+| `CPUTIM` uses a vDSO clock instead of a syscall (called ~500k times) | only the CPU-time lines in `TAPE6` |
+| `VMIN` in `RDLIN` initialised | fixes an upstream uninitialised read |
+
+Note: `TAPE6` is not identical to stock. Layer progress lines from the worker
+processes are not printed, and the timing lines report wall time.
+
+## Using it
+
+Build: `make` -> `build/lblrtm` (needs gfortran >= 10; not statically linked,
+so ship `libgfortran.so.5` if the target machine lacks it). For molecfit,
+replace `<molecfit>/bin/lblrtm`. LNFL (the line-file builder) is unchanged.
+
+Environment variables (all optional):
+
+| Variable | Default | Effect |
+|---|---|---|
+| `FASTER_LBLRTM_LAYER_THREADS` | auto = min(8, usable CPUs) | layer workers; `1` = serial |
+| `FASTER_LBLRTM_PLOT_THREADS` | auto = min(8, usable CPUs) | workers formatting ASCII output; `1` = serial |
+| `FASTER_LBLRTM_NO_RAMFILES` | off | `1` keeps `TAPE10/11/12` on disk during the layer loop |
+| `FASTER_LBLRTM_NO_LINECACHE` | off | `1` reads the line file the original way |
+| `FASTER_LBLRTM_VERBOSE` | off | `1` prints a timeline to stderr |
+
+If you launch several LBLRTM jobs at once (e.g. several molecfit processes),
+set `FASTER_LBLRTM_LAYER_THREADS` and `FASTER_LBLRTM_PLOT_THREADS` so that
+jobs x workers does not exceed your core count. Workers die with the parent
+(`PR_SET_PDEATHSIG`); scratch files `.fl_*` are created in the working
+directory and removed on exit.
+
+## Verification
 
 ```
-make            # -> build/lblrtm
-make OPT="-O3 -march=native"   # tune to this CPU (not portable)
-```
-
-Needs gfortran >= 10 (uses `-std=legacy`). Not statically linked: copy
-`libgfortran.so.5` along if the target machine lacks it.
-
-Use with molecfit: replace `<molecfit>/bin/lblrtm` with `build/lblrtm`.
-LNFL (the line-file builder) is unchanged; use molecfit's own.
-
-Set `FASTER_LBLRTM_NO_LINECACHE=1` to disable the in-RAM line cache
-(files over 6 GB are never cached).
-
-## Test
-
-```
-scripts/mkcase.sh my_case 1000 1200   # builds TAPE3 via LNFL + a TAPE5
-scripts/regress.sh                    # all cases vs the baseline binary
+scripts/mkcase.sh my_case 1000 1200   # builds TAPE3 via LNFL + a molecfit-style TAPE5
+scripts/regress.sh                    # every case vs the stock binary (time + accuracy)
+scripts/identity.sh                   # every case: default fast path vs the plain serial path, byte for byte
+python3 scripts/explore.py CASE ...   # speed/error of parameter variants
 ```
 
 `tests/fuzz_fastfmt.f90` and `tests/fuzz_accsum.f90` fuzz the two
 bit-exactness claims.
 
-## Using more than one core
+## What does not help (measured)
 
-**Exact, recommended: run independent LBLRTM jobs concurrently.** One job is
-single-threaded, but separate jobs (e.g. molecfit's separate spectral ranges,
-or separate targets) do not interact and scale almost linearly. Measured on
-the 1000-1200 cm-1 case, 8-core / 16-thread CPU:
+* **Accuracy knobs.** `SAMPLE` 4 -> 1 gives only 1.35x; raising `DPTMIN`/`DPTFAC`
+  500x gives 1.03x; cutting the wing cutoff `BOUND4` 25 -> 5 cm-1 gives <=1.3x.
+  With molecfit's real settings the cost is per-line-per-layer overhead and
+  merging, not line count or grid density, and the error grows quickly.
+* **Spectral chunking** (running sub-ranges in parallel) was tried and removed:
+  every layer is sampled on a grid anchored at the run's start, so sub-ranges
+  differ from the full run by ~1e-3-5e-3, for 1.4-2.9x. Layer-parallelism is
+  exact and faster.
+* `-ffast-math`, LTO, PGO: <= 2%.
+* GPU: the hot loops (`convf4_`, `cnvfnv_`) are called thousands of times with
+  tiny work per call, and `CONVF4`'s weak-line rejection depends on the running
+  line sum. It would need LBLRTM restructured around batched layers and panels.
 
-| Concurrent jobs | Wall | Throughput vs one exact job at a time |
-|---:|---:|---:|
-| 1 | 2.0 s | 1.0x |
-| 4 | 2.0 s | 3.7x |
-| 8 | 2.3 s | 6.7x |
-| 16 | 3.9 s | 7.9x |
+## Not done
 
-Results are identical to a single run. (Stock molecfit launches its ranges one
-after another, so this needs a driver or a patched molecfit; not done here.)
-
-**Experimental, off by default: spectral-chunk driver** (`wrapper/lblrtm`).
-Splits one run's wavenumber range into sub-ranges, runs them in parallel and
-stitches `TAPE27`/`TAPE28`. Enable with `FASTER_LBLRTM_THREADS=N`. Install the
-exact binary as `lblrtm.exact` next to the driver, which is installed as
-`lblrtm`. It is **not exact** and I would not use it for anything you cannot
-re-check:
-
-* LBLRTM samples every layer on a grid anchored at the start of the run, so a
-  sub-range samples each layer at a different phase. Raw spectra differ from
-  the full run by ~1e-3 to 5e-3 of the maximum; after Gaussian convolution
-  (`tests/compare_convolved.py`) the max difference is 1e-4 to 4e-3 depending
-  on band and resolution (worst case: 4.3 um band, FWHM 0.02 cm-1: 1.6e-3
-  on TAPE28, 4.4e-3 on TAPE27). That is 10-40x the noise floor of the exact
-  build. The first chunk is identical to the full run; the error comes from
-  the shifted grid origin, not from the seams.
-* Gain is small because every chunk re-processes +-25 cm-1 of line wings:
-  1.4x (2300-2400 cm-1), 2.1x (650-800 cm-1), 2.9x (1000-1200 cm-1) at 8
-  threads, vs 6-8x for running jobs concurrently.
-* The driver passes the full range's centre to each chunk
-  (`FASTER_LBLRTM_VCENTER`) so all chunks use the full run's output spacing
-  `DV`; without it, one chunk picked a different `DV`.
-* Anything other than "one calculation job + one PL=1 plot job" falls back to
-  a plain exact run.
-
-## Not done yet
-
-* **GPU.** Hot spots are `convf4_` and `cnvfnv_` (~45% of time) but they are
-  called thousands of times with tiny work per call; `CONVF4` also rejects weak
-  lines using the *running* line sum, so its line loop cannot be split without
-  changing results. A GPU port would need LBLRTM restructured around batched
-  layers and panels.
-* **LNFL** takes ~19 s per new spectral range (formatted parse of a 771 MB
-  ASCII file). Unchanged.
-* Only the single-precision gfortran build is validated.
+* **LNFL** takes ~19-30 s per new spectral range (formatted parse of a 771 MB
+  ASCII file whose lines are not globally sorted). Unchanged.
+* Only the single-precision gfortran build is validated, and only the default
+  `IMRG=0` layer loop is accelerated beyond the serial kernels.
