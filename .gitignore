@@ -3,3 +3,5 @@ build/
 *.mod
 build_pg/
 tests/cases/*/TAPE3.bin
+build*/
+*.gcda

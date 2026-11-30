@@ -19,6 +19,7 @@ module linecache
   integer(8), save :: nbytes = 0, pos = 0
   integer, save :: cunit = -1
   logical, save :: active = .false.
+  character(len=1024), save :: cname = ' '
   integer(8), parameter :: MAXBYTES = 6000000000_8
 contains
   subroutine lc_init_m(u)
@@ -27,13 +28,24 @@ contains
     character(len=8) :: envv
     integer(8) :: sz
     integer :: iu, ios, el
-    if (active) return
     call get_environment_variable('FASTER_LBLRTM_NO_LINECACHE', envv, el)
-    if (el > 0) return
+    if (el > 0) then
+      active = .false.
+      return
+    end if
     fname = ' '
     inquire (unit=u, name=fname)
-    if (len_trim(fname) == 0) return
+    if (len_trim(fname) == 0) then
+      call lc_disable_m()
+      return
+    end if
     inquire (file=trim(fname), size=sz)
+    ! same file as already cached (a TAPE5 can hold several jobs)? keep image
+    if (active .and. u == cunit .and. trim(fname) == trim(cname) .and. sz == nbytes) then
+      pos = 0
+      return
+    end if
+    call lc_disable_m()
     if (sz <= 8 .or. sz > MAXBYTES) return
     open (newunit=iu, file=trim(fname), access='stream', form='unformatted', &
           action='read', status='old', iostat=ios)
@@ -52,8 +64,17 @@ contains
     nbytes = sz
     pos = 0
     cunit = u
+    cname = fname
     active = .true.
   end subroutine lc_init_m
+
+  subroutine lc_disable_m()
+    if (allocated(img)) deallocate (img)
+    active = .false.
+    nbytes = 0
+    pos = 0
+    cname = ' '
+  end subroutine lc_disable_m
 
   ! advance cursor over nrec records
   subroutine lc_skip_m(nrec)
@@ -105,6 +126,11 @@ subroutine lc_init(u)
   integer :: u
   call lc_init_m(u)
 end subroutine lc_init
+
+subroutine lc_disable()
+  use linecache
+  call lc_disable_m()
+end subroutine lc_disable
 
 subroutine lc_rewind(u)
   use linecache
