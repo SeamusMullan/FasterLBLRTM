@@ -1909,6 +1909,7 @@
       RETURN 
       END                                           
       SUBROUTINE FSCLIN (NLO,NPTS,XX,YY) 
+      USE fastfmt, ONLY: fmt_plot_block 
 !                                                                       
       IMPLICIT REAL*8           (V) 
 !                                                                       
@@ -1943,10 +1944,8 @@
             CALL BUFOUT (JPLTFL,PNLHDR(1),NPHDRF) 
             CALL BUFOUT (JPLTFL,YY(NLO),NPTS) 
          ELSE 
-            DO 10 II = NLO, NPTS 
-               VOUT = V1P+ REAL(II-NLO)*DVP 
-               WRITE (JPLTFL,900) VOUT,YY(II) 
-   10       CONTINUE 
+!           FasterLBLRTM: bulk formatter, byte-identical to FORMAT 900
+            CALL FMT_PLOT_BLOCK (JPLTFL,V1P,DVP,NLO,NPTS,YY) 
          ENDIF 
          IF (JOUT.EQ.1.OR.JOUT.EQ.3) THEN 
             XX(1) = XX(NPTS) 
