@@ -1,0 +1,34 @@
+# FasterLBLRTM - optimized build of AER LBLRTM v12.8 (single precision, gfortran)
+# Derived from AER LBLRTM; see LICENSE-AER.md. Research use only.
+FC       = gfortran
+OPT      ?= -O3 -march=native
+FCFLAGS  ?= $(OPT) -frecord-marker=4 -std=legacy -w -fopenmp
+BUILD    ?= build
+BIN      ?= $(BUILD)/lblrtm
+
+MODS = phys_consts lblparams struct_types solar_cycle planet_earth
+SRCS = lblrtm oprop contnm xmerge testmm lblatm lbllow postsub pltlbl \
+       lbldum solar nonlte fftscn util_gfortran
+OBJS = $(addprefix $(BUILD)/,$(addsuffix .o,$(MODS) $(SRCS)))
+
+all: $(BIN)
+
+$(BIN): $(OBJS)
+	$(FC) $(FCFLAGS) -o $@ $^
+
+# module sources first (they produce .mod files used by the rest)
+$(BUILD)/phys_consts.o $(BUILD)/lblparams.o $(BUILD)/struct_types.o $(BUILD)/solar_cycle.o: $(BUILD)/%.o: src/%.f90 | $(BUILD)
+	$(FC) -c $(FCFLAGS) -J$(BUILD) -I$(BUILD) $< -o $@
+$(BUILD)/planet_earth.o: src/planet_earth.f90 $(BUILD)/phys_consts.o | $(BUILD)
+	$(FC) -c $(FCFLAGS) -J$(BUILD) -I$(BUILD) $< -o $@
+
+MODOBJS = $(addprefix $(BUILD)/,$(addsuffix .o,$(MODS)))
+$(addprefix $(BUILD)/,$(addsuffix .o,$(SRCS))): $(BUILD)/%.o: src/%.f90 $(MODOBJS) | $(BUILD)
+	$(FC) -c $(FCFLAGS) -J$(BUILD) -I$(BUILD) $< -o $@
+
+$(BUILD):
+	mkdir -p $(BUILD)
+
+clean:
+	rm -rf $(BUILD)
+.PHONY: all clean
