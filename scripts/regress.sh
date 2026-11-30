@@ -9,8 +9,8 @@ rc=0
 printf "%-16s %10s %10s %8s  %s\n" case baseline_s new_s speedup accuracy
 for c in $CASES; do
   [ -e "$H/tests/cases/$c/TAPE3" ] || continue
-  if [ ! -f "$WORK/base_$c/time.txt" ]; then "$H/scripts/run_case.sh" "$BASE" "$H/tests/cases/$c" "$WORK/base_$c" >/dev/null; fi
-  tn=$("$H/scripts/run_case.sh" "$H/build/lblrtm" "$H/tests/cases/$c" "$WORK/new_$c")
+  if [ ! -f "$WORK/base_$c/time.txt" ]; then "$H/scripts/run_case.sh" "$BASE" "$H/tests/cases/$c" "$WORK/base_$c" >/dev/null || { printf "%-16s BASELINE RUN FAILED\n" "$c"; rc=1; continue; }; fi
+  tn=$("$H/scripts/run_case.sh" "$H/build/lblrtm" "$H/tests/cases/$c" "$WORK/new_$c") || { printf "%-16s RUN FAILED\n" "$c"; rc=1; continue; }
   tb=$(cat "$WORK/base_$c/time.txt")
   wb=$(echo "$tb" | sed 's/wall=\([0-9.]*\).*/\1/'); wn=$(echo "$tn" | sed 's/wall=\([0-9.]*\).*/\1/')
   acc=$("$H/scripts/check_case.sh" "$WORK/base_$c" "$WORK/new_$c" >"$WORK/acc_$c.txt" && echo PASS || { rc=1; echo FAIL; })

@@ -9,7 +9,10 @@ for d in "$H"/tests/cases/*/; do
   FASTER_LBLRTM_LAYER_THREADS=1 FASTER_LBLRTM_NO_RAMFILES=1 FASTER_LBLRTM_PLOT_THREADS=1 "$H/scripts/run_case.sh" "$H/build/lblrtm" "$d" "$W/a_$c" >/dev/null
   "$H/scripts/run_case.sh" "$H/build/lblrtm" "$d" "$W/b_$c" >/dev/null
   ok=yes
-  for t in TAPE27 TAPE28; do cmp <(sed '2d' "$W/a_$c/$t") <(sed '2d' "$W/b_$c/$t") >/dev/null || ok=NO; done
+  for t in TAPE27 TAPE28; do
+    if [ ! -s "$W/a_$c/$t" ] || [ ! -s "$W/b_$c/$t" ]; then ok="NO(missing output)"; continue; fi
+    cmp <(sed '2d' "$W/a_$c/$t") <(sed '2d' "$W/b_$c/$t") >/dev/null || ok=NO
+  done
   [ $ok = yes ] || rc=1
   printf "%-22s identical=%s\n" "$c" "$ok"
 done
