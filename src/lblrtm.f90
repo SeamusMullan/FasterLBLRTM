@@ -2065,7 +2065,7 @@
      &                LINCNT,ILINLC,ILINNL,IREC,IRECTL,HID1(2),LSTWDL   
 !                                                                       
       DIMENSION FILDUM(2),FILDU1(2) 
-      INTEGER IWORKER,LPOK,LPNW,LPLAY,LP_NW 
+      INTEGER IWORKER,LPOK,LPNW,LPLAY,LP_NW,LP_CLAIM 
       DIMENSION NTAN(160) 
 !                                                                       
       EQUIVALENCE (XID(1),FILDUM(1)) , (XI1(1),FILDU1(1)) 
@@ -3629,9 +3629,11 @@
                            MFILE = LFILE 
                            LFILE = MSTOR 
    30                      LAYER = LAYER+1 
+                           CALL LP_MARK (4) 
                            REWIND KFILE 
                            LAYHDR = LAYER 
                            CALL OPPATH 
+                           CALL LP_MARK (1) 
                            NLAYHD = NLAYER 
 !     FasterLBLRTM: layer-parallel optical depths (FASTER_LBLRTM_LAYER_THREADS)
                            IF (LAYER.EQ.1) CALL LP_INIT (NLAYER,IPR,KFILE,   &
@@ -3640,10 +3642,12 @@
                            LPOK = 0 
                            IF (IWORKER.EQ.0) CALL LP_ATTACH (KFILE,LAYER,LPOK) 
                            IF (LPOK.EQ.0) CALL OPDPTH (MPTS) 
+                           CALL LP_MARK (2) 
                            REWIND KFILE 
                            REWIND MFILE 
                            REWIND LFILE 
                            CALL XMERGE (NPTS,LFILE,MFILE,JPATHL) 
+                           CALL LP_MARK (3) 
                            IF (LAYER.EQ.NLAYER) GO TO 170 
                            MSTOR = MFILE 
                            MFILE = LFILE 
@@ -4045,7 +4049,8 @@
                            REWIND LFILE 
                            GO TO 160 
 !                                                                       
-  170                      IF (IWORKER.EQ.0) CALL LP_FINISH (KFILE) 
+  170                      CALL LP_MARK (9) 
+                           IF (IWORKER.EQ.0) CALL LP_FINISH (KFILE) 
                            IF (IMRG.GE.23.AND.IMRG.LE.28) CALL FLTPRT ( &
                            NFILE)                                       
 !                                                                       
@@ -4055,7 +4060,8 @@
  7000                      CONTINUE 
                            CALL LP_CHILD_PREP (IPR,LINFIL,LNFIL4) 
                            LPNW = LP_NW() 
-                           DO 7010 LPLAY = IWORKER, NLAYER, LPNW 
+ 7005                      LPLAY = LP_CLAIM() 
+                           IF (LPLAY.LE.0) GO TO 7020 
                               LAYER = LPLAY 
                               LAYHDR = LAYER 
                               CALL OPPATH 
@@ -4064,7 +4070,8 @@
                               REWIND KFILE 
                               CALL OPDPTH (MPTS) 
                               CALL LP_CHILD_DONE (KFILE,LAYER) 
- 7010                      CONTINUE 
+                           GO TO 7005 
+ 7020                      CONTINUE 
                            CALL LP_CHILD_EXIT (LNFIL4) 
                            RETURN 
 !                                                                       

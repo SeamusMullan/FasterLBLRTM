@@ -15,7 +15,37 @@
 module linecache
   use iso_c_binding
   implicit none
-  integer(1), allocatable, target, save :: img(:)
+  interface
+    function c_open(path, flags) bind(C, name='open') result(fd)
+      import :: c_int, c_char
+      character(kind=c_char), dimension(*), intent(in) :: path
+      integer(c_int), value :: flags
+      integer(c_int) :: fd
+    end function c_open
+    function c_close(fd) bind(C, name='close') result(r)
+      import :: c_int
+      integer(c_int), value :: fd
+      integer(c_int) :: r
+    end function c_close
+    function c_mmap(addr, length, prot, flags, fd, offset) bind(C, name='mmap') result(p)
+      import :: c_ptr, c_size_t, c_int, c_long
+      type(c_ptr), value :: addr
+      integer(c_size_t), value :: length
+      integer(c_int), value :: prot, flags, fd
+      integer(c_long), value :: offset
+      type(c_ptr) :: p
+    end function c_mmap
+    function c_munmap(addr, length) bind(C, name='munmap') result(r)
+      import :: c_ptr, c_size_t, c_int
+      type(c_ptr), value :: addr
+      integer(c_size_t), value :: length
+      integer(c_int) :: r
+    end function c_munmap
+  end interface
+  integer(1), allocatable, target, save :: buf(:)
+  integer(1), pointer, save :: img(:) => null()
+  type(c_ptr), save :: mapaddr = c_null_ptr
+  logical, save :: mapped = .false.
   integer(8), save :: nbytes = 0, pos = 0
   integer, save :: cunit = -1
   logical, save :: active = .false.
@@ -28,6 +58,7 @@ contains
     character(len=8) :: envv
     integer(8) :: sz
     integer :: iu, ios, el
+    integer(c_int) :: fd
     call get_environment_variable('FASTER_LBLRTM_NO_LINECACHE', envv, el)
     if (el > 0) then
       active = .false.
@@ -47,19 +78,33 @@ contains
     end if
     call lc_disable_m()
     if (sz <= 8 .or. sz > MAXBYTES) return
-    open (newunit=iu, file=trim(fname), access='stream', form='unformatted', &
-          action='read', status='old', iostat=ios)
-    if (ios /= 0) return
-    allocate (img(sz), stat=ios)
-    if (ios /= 0) then
-      close (iu)
-      return
+    ! preferred: read-only shared mapping (no copy; shared by forked workers)
+    fd = c_open(trim(fname)//c_null_char, 0_c_int)
+    if (fd >= 0) then
+      mapaddr = c_mmap(c_null_ptr, int(sz, c_size_t), 1_c_int, &
+                       int(z'8001', c_int), fd, 0_c_long)   ! PROT_READ, MAP_SHARED|MAP_POPULATE
+      ios = int(c_close(fd))
+      if (transfer(mapaddr, 0_c_intptr_t) /= -1_c_intptr_t .and. c_associated(mapaddr)) then
+        call c_f_pointer(mapaddr, img, [sz])
+        mapped = .true.
+      end if
     end if
-    read (iu, iostat=ios) img
-    close (iu)
-    if (ios /= 0) then
-      deallocate (img)
-      return
+    if (.not. mapped) then
+      open (newunit=iu, file=trim(fname), access='stream', form='unformatted', &
+            action='read', status='old', iostat=ios)
+      if (ios /= 0) return
+      allocate (buf(sz), stat=ios)
+      if (ios /= 0) then
+        close (iu)
+        return
+      end if
+      read (iu, iostat=ios) buf
+      close (iu)
+      if (ios /= 0) then
+        deallocate (buf)
+        return
+      end if
+      img => buf
     end if
     nbytes = sz
     pos = 0
@@ -69,7 +114,13 @@ contains
   end subroutine lc_init_m
 
   subroutine lc_disable_m()
-    if (allocated(img)) deallocate (img)
+    integer(c_int) :: r
+    if (mapped) then
+      r = c_munmap(mapaddr, int(nbytes, c_size_t))
+      mapped = .false.
+    end if
+    if (allocated(buf)) deallocate (buf)
+    nullify (img)
     active = .false.
     nbytes = 0
     pos = 0

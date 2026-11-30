@@ -23,6 +23,7 @@ module layerpar
   implicit none
   private
   public :: lp_init_m, lp_attach_m, lp_finish_m, lp_nw_m
+  public :: lp_claim_m, lp_mark_m
   public :: lp_child_prep_m, lp_child_open_m, lp_child_done_m, lp_child_exit_m
 
   interface
@@ -44,6 +45,23 @@ module layerpar
       integer(c_int) :: status
       integer(c_int) :: r
     end function c_waitpid
+    function c_mkdir(path, mode) bind(C, name='mkdir') result(r)
+      import :: c_int, c_char
+      character(kind=c_char), dimension(*), intent(in) :: path
+      integer(c_int), value :: mode
+      integer(c_int) :: r
+    end function c_mkdir
+    function c_rmdir(path) bind(C, name='rmdir') result(r)
+      import :: c_int, c_char
+      character(kind=c_char), dimension(*), intent(in) :: path
+      integer(c_int) :: r
+    end function c_rmdir
+    function c_prctl(option, arg2) bind(C, name='prctl') result(r)
+      import :: c_int, c_long
+      integer(c_int), value :: option
+      integer(c_long), value :: arg2
+      integer(c_int) :: r
+    end function c_prctl
     function c_usleep(us) bind(C, name='usleep') result(r)
       import :: c_int
       integer(c_int), value :: us
@@ -59,8 +77,41 @@ module layerpar
   integer, save :: nlay = 0
   character(len=64), save :: attached = ' '
   integer, save :: iamworker = 0
+  integer, save :: lastclaim = 0
+  integer(8), save :: tmark = 0
+  real(8), save :: tacc(0:9) = 0.0d0
+  integer(8), save :: t0 = 0, trate = 1
+  logical, save :: verbose = .false.
 
 contains
+
+  subroutine tlog(msg)
+    character(len=*), intent(in) :: msg
+    integer(8) :: t
+    real :: cpu
+    if (.not. verbose) return
+    call system_clock(t, trate)
+    call cpu_time(cpu)
+    write (0, '(A,F8.3,A,F7.3,A)') '[layerpar] t=', real(t - t0) / real(trate), 's cpu(self)=', cpu, 's  '//msg
+  end subroutine tlog
+
+  subroutine lp_mark_m(id)
+    integer, intent(in) :: id
+    integer(8) :: t, r
+    if (.not. verbose) return
+    call system_clock(t, r)
+    if (tmark /= 0 .and. id > 0) tacc(id) = tacc(id) + real(t - tmark, 8) / real(r, 8)
+    tmark = t
+    if (id == 9) then
+      write (0, '(A,5F8.3)') '[layerpar] parent phases (s): oppath/attach/xmerge/other =', tacc(1), tacc(2), tacc(3), tacc(4)
+    end if
+  end subroutine lp_mark_m
+
+  function itoa(i) result(s)
+    integer, intent(in) :: i
+    character(len=12) :: s
+    write (s, '(I0)') i
+  end function itoa
 
   function lname(layer, tmp) result(s)
     integer, intent(in) :: layer
@@ -69,6 +120,36 @@ contains
     write (s, '(A,I0,A,I4.4)') '.fl_od_', ppid, '_', layer
     if (tmp) s = trim(s)//'.tmp'
   end function lname
+
+  function cname(layer) result(s)
+    integer, intent(in) :: layer
+    character(len=80) :: s
+    write (s, '(A,I0,A,I4.4,A)') '.fl_claim_', ppid, '_', layer, char(0)
+  end function cname
+
+  ! worker: atomically claim the next unclaimed layer (0 = none left)
+  integer function lp_claim_m()
+    integer :: l
+    integer(c_int) :: r
+    lp_claim_m = 0
+    do l = lastclaim + 1, nlay
+      r = c_mkdir(cname(l), int(o'700', c_int))
+      if (r == 0) then
+        lastclaim = l
+        lp_claim_m = l
+        return
+      end if
+    end do
+    lastclaim = nlay
+  end function lp_claim_m
+
+  subroutine rm_claims()
+    integer :: l
+    integer(c_int) :: r
+    do l = 1, nlay
+      r = c_rmdir(cname(l))
+    end do
+  end subroutine rm_claims
 
   integer function lp_nw_m()
     lp_nw_m = nw
@@ -85,6 +166,8 @@ contains
 
     iworker = -1
     nw = 0
+    call get_environment_variable('FASTER_LBLRTM_VERBOSE', envv, el)
+    verbose = (el > 0)
     call get_environment_variable('FASTER_LBLRTM_LAYER_THREADS', envv, el)
     if (el <= 0) return
     read (envv(1:el), *, iostat=ios) n
@@ -92,6 +175,8 @@ contains
     n = min(n, nlayer, MAXW)
     ppid = int(c_getpid())
     nlay = nlayer
+    call system_clock(t0, trate)
+    t0 = t0 - int(real(0)*trate)
     ! make sure no unwritten buffers are duplicated into the children
     do u = 1, 99
       inquire (unit=u, opened=op)
@@ -106,6 +191,7 @@ contains
         iamworker = w
         nw = n
         iworker = w
+        pid = c_prctl(1_c_int, 9_c_long)     ! PR_SET_PDEATHSIG, SIGKILL: die with the parent
         return
       end if
       nw = nw + 1
@@ -118,10 +204,12 @@ contains
     if (nw /= n) then
       ! inconsistent mapping: do not use parallel mode
       call reap_all()
+      call rm_claims()
       nw = 0
       return
     end if
     iworker = 0
+    call tlog('workers forked')
   end subroutine lp_init_m
 
   subroutine reap_all()
@@ -143,22 +231,30 @@ contains
     logical :: ex
     integer :: w, st, ios
     integer(c_int) :: r, dummy
+    logical :: anyalive
     ok = 0
     if (nw < 1 .or. iamworker /= 0) return
-    w = mod(layer - 1, nw) + 1
     fn = lname(layer, .false.)
     do
       inquire (file=trim(fn), exist=ex)
       if (ex) exit
-      if (.not. alive(w)) return              ! worker gone and no file
-      r = c_waitpid(int(pids(w), c_int), st, 1)   ! WNOHANG
-      if (r == int(pids(w), c_int)) then
-        alive(w) = .false.
+      anyalive = .false.
+      do w = 1, nw
+        if (alive(w)) then
+          r = c_waitpid(int(pids(w), c_int), st, 1)   ! WNOHANG
+          if (r == int(pids(w), c_int)) then
+            alive(w) = .false.
+          else
+            anyalive = .true.
+          end if
+        end if
+      end do
+      if (.not. anyalive) then
         inquire (file=trim(fn), exist=ex)
-        if (.not. ex) return
+        if (.not. ex) return                      ! all workers gone: serial fallback
         exit
       end if
-      dummy = c_usleep(300)
+      dummy = c_usleep(200)
     end do
     ! drop the previously attached layer file, attach this one as KFILE
     close (kfile, status='delete', iostat=ios)
@@ -166,6 +262,7 @@ contains
     if (ios /= 0) return
     attached = fn
     ok = 1
+    if (verbose .and. (layer == 1 .or. layer == nlay)) call tlog('attached layer')
   end subroutine lp_attach_m
 
   ! Parent, after the last layer: reap workers, restore KFILE = TAPE10.
@@ -173,8 +270,11 @@ contains
     integer, intent(in) :: kfile
     integer :: ios
     if (nw < 1 .or. iamworker /= 0) return
+    call tlog('last layer merged; reaping')
     close (kfile, status='delete', iostat=ios)
     call reap_all()
+    call rm_claims()
+    call tlog('workers reaped')
     open (unit=kfile, file='TAPE10', status='unknown', form='unformatted', iostat=ios)
     nw = 0
     attached = ' '
@@ -206,6 +306,7 @@ contains
     close (kfile, iostat=ios)
     open (unit=kfile, file=trim(lname(layer, .true.)), status='replace', &
           form='unformatted', iostat=ios)
+    call tlog('worker start layer '//itoa(layer))
   end subroutine lp_child_open_m
 
   subroutine lp_child_done_m(kfile, layer)
@@ -213,6 +314,7 @@ contains
     integer :: ios
     close (kfile, iostat=ios)
     call rename(trim(lname(layer, .true.)), trim(lname(layer, .false.)), ios)
+    call tlog('worker done  layer '//itoa(layer))
   end subroutine lp_child_done_m
 
   subroutine lp_child_exit_m(lnfil4)
@@ -272,3 +374,14 @@ subroutine lp_child_exit(lnfil4)
   integer :: lnfil4
   call lp_child_exit_m(lnfil4)
 end subroutine lp_child_exit
+
+integer function lp_claim()
+  use layerpar
+  lp_claim = lp_claim_m()
+end function lp_claim
+
+subroutine lp_mark(id)
+  use layerpar
+  integer :: id
+  call lp_mark_m(id)
+end subroutine lp_mark
