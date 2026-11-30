@@ -23,7 +23,13 @@ Test inputs use molecfit's own record 1.2 values (`SAMPLE=4`, `ALFAL0=0.04`,
 | 650-800 cm-1 (CO2 15 um, 195 MB line file) | 37.2 s | 0.72 s | 52x |
 | 1000-1200 cm-1 | 6.3 s | 0.27 s | 23x |
 | 2300-2400 cm-1 (CO2 4.3 um) | 4.2 s | 0.13 s | 32x |
-| 4200-4300 cm-1 | 0.57 s | 0.046 s | 12x |
+| 4200-4300 cm-1 | 0.57 s | 0.047 s | 12x |
+| 4200-4400 cm-1, **user-defined 50-level profile, slant path** (molecfit's input shape) | 1.1 s | 0.07 s | 16x |
+
+The user-profile rows (`tests/cases/user_nir_*`, built by `scripts/mkt5_user.py`)
+use `MODEL=0, ITYPE=3` with explicit `AA...` molecule columns, `VBAR` at the
+band centre, zenith angles 0/30/60 degrees and coarse profiles, i.e. the
+`TAPE5` shape molecfit really writes.
 
 On a single CPU (e.g. `taskset -c 0`) the same builds give 5-10x; the rest
 comes from using the other cores (see below). The program detects how many
@@ -68,9 +74,12 @@ processes are not printed, and the timing lines report wall time.
 
 ## Using it
 
-Build: `make` -> `build/lblrtm` (needs gfortran >= 10; not statically linked,
-so ship `libgfortran.so.5` if the target machine lacks it). For molecfit,
-replace `<molecfit>/bin/lblrtm`. LNFL (the line-file builder) is unchanged.
+Build: `make` -> `build/lblrtm` (needs gfortran >= 10, x86-64 with AVX2/FMA;
+`make OPT="-O3 -march=native"` tunes to the local CPU). `make dist` makes a
+self-contained `dist/` (binary + `libgfortran.so.5` + `libquadmath.so.0`, found
+via `rpath=$ORIGIN`): copy that directory to the target machine and use
+`dist/lblrtm` in place of molecfit's `<molecfit>/bin/lblrtm`. LNFL (the
+line-file builder) is unchanged.
 
 Environment variables (all optional):
 
