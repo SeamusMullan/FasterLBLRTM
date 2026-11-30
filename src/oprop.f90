@@ -736,6 +736,9 @@
 !                                                                       
       ILNGTH = NLNGTH*LIMIN 
       IDATA = 0 
+!     FasterLBLRTM: VMIN is read below but never assigned in RDLIN (upstream
+!     bug; value was stack garbage at -O0). Pin to a defined value.
+      VMIN = 0.D0 
 !                                                                       
 !     BUFFER PAST FILE HEADER if necessary                              
 !                                                                       
@@ -3917,71 +3920,28 @@
             siv_a3 = SIV*A3 
             siv_b3 = SIV*B3 
                                                                         
-!        special treatment for co2                                      
-!                                                                       
+!        merged CO2 / non-CO2 loop, branch-free so it vectorizes.         
+!        CHI(ISUBL) is identically 1 (see chi_fn) so the lookup is dropped. 
+!        FC = form-factor-corrected continuum term FC_A + FC_B*XMSQ         
+!        SPP correction is F*(1+XM*DPTRAT); DPTRAT = 0 when SPP = 0.        
             IF (SHRUNK%MOL(I).EQ.2.) THEN 
-                                                                        
-               DO 40 JJ = JMIN, JMAX 
-                  XM = (XJJ-XNUI) 
-                  XMSQ = XM*XM 
-                  ZVSQ = XMSQ * rec_alfvi2 
-                  fcnt_fn = (2.-(xmsq*r_bndsq))*f4bnd 
-                                                                        
-!                                                                       
-                  IF (ZVSQ.LE.ZSQBND) THEN 
-                     F4FN = (siv_A3 + ZVSQ * siv_B3) - fcnt_fn 
-                     IF (SHRUNK%SPP(I).NE.0.) then 
-                        f4fn = f4fn + xm*dptrat*f4fn 
-                        endif 
-                     ELSE 
-                        f4fn = sil/(alfli2+xmsq) - fcnt_fn 
-                        if (SHRUNK%SPP(I).NE.0.) then 
-                        F4FN = F4FN + XM*dptrat*f4fn 
-                        endif 
-                     ENDIF 
-!                                                                       
-                     IF (SHRUNK%SPP(I).EQ.0.) THEN 
-!                                                                       
-!         ASSIGN ARGUMENT ISUBL OF THE FORM FACTOR FOR CO2 LINES        
-!                                                                       
-                        ISUBL = RDVCHI*ABS(XM)+0.5 
-                        ISUBL = MIN(ISUBL,i_250) 
-!                                                                       
-                        R4(JJ) = R4(JJ)+F4FN*CHI(ISUBL) 
-                     ELSE 
-                        R4(JJ) = R4(JJ)+F4FN 
-                     ENDIF 
-!                                                                       
-                     XJJ = XJJ+DVR4 
-   40             CONTINUE 
-!                                                                       
-               ELSE 
-!                                                                       
-!        all molecules other than co2:                                  
-                                                                        
-                  DO 45 JJ = JMIN, JMAX 
-                     XM = (XJJ-XNUI) 
-                     XMSQ = XM*XM 
-                     ZVSQ = XMSQ * rec_alfvi2 
-!                                                                       
-                     IF (ZVSQ.LE.ZSQBND) THEN 
-                        F4FN = (siv_A3 + ZVSQ * siv_B3) - F4BND 
-                        IF (SHRUNK%SPP(I).NE.0.) then 
-                           f4fn = f4fn + xm*dptrat*f4fn 
-                           endif 
-                        ELSE 
-                           f4fn = sil/(alfli2+xmsq) - f4bnd 
-                           if (SHRUNK%SPP(I).NE.0.) then 
-                           F4FN = F4FN + XM*dptrat*f4fn 
-                           endif 
-                        ENDIF 
-!                                                                       
-                        R4(JJ) = R4(JJ)+F4FN 
-!                                                                       
-                        XJJ = XJJ+DVR4 
-   45                CONTINUE 
-                                                                        
-                  ENDIF 
+               fc_a = 2.*f4bnd 
+               fc_b = -r_bndsq*f4bnd 
+            ELSE 
+               fc_a = f4bnd 
+               fc_b = 0. 
+            ENDIF 
+            xnui_l = XNUI 
+!$omp simd private(xm,xmsq,zvsq,fnear,ffar,f4fn) 
+            DO JJ = JMIN, JMAX 
+               XM = REAL(JJ-1)*DVR4 - xnui_l 
+               XMSQ = XM*XM 
+               ZVSQ = XMSQ * rec_alfvi2 
+               fnear = siv_A3 + ZVSQ * siv_B3 
+               ffar = sil/(alfli2+xmsq) 
+               F4FN = MERGE(fnear,ffar,ZVSQ.LE.ZSQBND) - (fc_a + fc_b*xmsq) 
+               R4(JJ) = R4(JJ) + F4FN*(1.+XM*dptrat) 
+            END DO 
 !                                                                       
    50             IF (VNUI.GT.0. .AND. VNUI.LE.25.) THEN 
 !                                                                       

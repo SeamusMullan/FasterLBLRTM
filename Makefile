@@ -2,7 +2,7 @@
 # Derived from AER LBLRTM; see LICENSE-AER.md. Research use only.
 FC       = gfortran
 OPT      ?= -O3 -march=native
-FCFLAGS  ?= $(OPT) -frecord-marker=4 -std=legacy -w -fopenmp
+FCFLAGS  ?= $(OPT) -fno-trapping-math -frecord-marker=4 -std=legacy -w -fopenmp
 BUILD    ?= build
 BIN      ?= $(BUILD)/lblrtm
 

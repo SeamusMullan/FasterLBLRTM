@@ -178,8 +178,19 @@
 !     only accounts for the amount of time that the program is actually 
 !     and not the time that a program is suspended or waiting.          
                                                                         
-      call cpu_time(time_r4) 
-      time = time_r4 
+!     FasterLBLRTM: cpu_time() is a real syscall (~2 us) and LBLRTM calls
+!     CPUTIM ~500k times per run for diagnostics only. Use the vDSO-backed
+!     system_clock (wall time since first call) instead.
+      integer*8 icnt, irate, ibase
+      logical   first
+      save      ibase, irate, first
+      data      first /.true./
+      call system_clock(icnt, irate)
+      if (first) then
+         ibase = icnt
+         first = .false.
+      endif
+      time = real(icnt - ibase) / real(irate)
                                                                         
                                                                         
                                                                         
