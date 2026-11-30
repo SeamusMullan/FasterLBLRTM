@@ -9,9 +9,35 @@ ASCII outputs. Nothing in molecfit has to change.
 Derived from AER LBLRTM, (c) Atmospheric and Environmental Research, Inc.
 See `LICENSE-AER.md`: research use only, keep the notice, no commercial use.
 
-**Setting it up with your molecfit: see [INSTALL.md](INSTALL.md)** (Linux checklist; molecfit 4.x users want the `lblrtm-12.11` branch).
+**Setting it up with your molecfit: see [INSTALL.md](INSTALL.md)** (Linux checklist).
 
-## Results
+## Branches
+
+* `master`: LBLRTM **v12.8** (what molecfit 1.5.x bundles).
+* `lblrtm-12.11`: LBLRTM **v12.11** (what ESO's current molecfit 4.4.4
+  pipeline bundles, with LNFL 3.2 and line database aer_v_3.8.1.2). The same
+  optimizations, ported to the reformatted 12.11 sources.
+
+## molecfit 4.4.4 end-to-end (branch `lblrtm-12.11`)
+
+Real pipeline, real data (Hen 3-938, X-shooter NIR), compared with ESO's own
+output for the same file. Details and reproduction in
+[`benchmarks/molecfit`](benchmarks/molecfit/README.md).
+
+| Stage | Stock LBLRTM | FasterLBLRTM |
+|---|---:|---:|
+| `molecfit_model` (fit, ~500 LBLRTM calls) | 435.6 s | 76.5 s (5.7x) |
+| `molecfit_calctrans` | 59.2 s | 18.8 s (3.1x) |
+| whole pipeline | 494.8 s | 95.3 s (5.2x) |
+
+LBLRTM alone on 40 real molecfit calls: 8.9x. Model transmission differs from
+the stock binary by at most 1.6e-4 (rms 1.7e-5); the corrected spectrum by a
+median 3.5e-6 relative. The rest of the wall time is molecfit itself
+(convolution, fitting, I/O), not LBLRTM. For molecfit use set
+`FASTER_LBLRTM_LAYER_THREADS=4 FASTER_LBLRTM_PLOT_THREADS=4`, since molecfit
+already runs several LBLRTM calls at once.
+
+## Results (stand-alone LBLRTM 12.8 test cases)
 
 AMD Ryzen 7 5800X (8 cores / 16 threads), gfortran 16. "Stock" is the build
 molecfit makes (`gfortran -frecord-marker=4`, i.e. no optimization flag).
