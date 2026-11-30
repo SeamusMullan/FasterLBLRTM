@@ -6,3 +6,4 @@ tests/cases/*/TAPE3.bin
 build*/
 *.gcda
 dist/
+/TAPE*
