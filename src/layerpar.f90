@@ -53,6 +53,11 @@ module layerpar
       integer(c_int), value :: mode
       integer(c_int) :: r
     end function c_mkdir
+    function c_unlink(path) bind(C, name='unlink') result(r)
+      import :: c_int, c_char
+      character(kind=c_char), dimension(*), intent(in) :: path
+      integer(c_int) :: r
+    end function c_unlink
     function c_rmdir(path) bind(C, name='rmdir') result(r)
       import :: c_int, c_char
       character(kind=c_char), dimension(*), intent(in) :: path
@@ -183,10 +188,18 @@ contains
   end function lp_claim_m
 
   subroutine rm_claims()
-    integer :: l
+    integer :: l, w
     integer(c_int) :: r
+    character(len=64) :: t9
     do l = 1, nlay
       r = c_rmdir(cname(l))
+      ! scratch a killed worker could not remove
+      r = c_unlink(trim(lname(l, .true.))//c_null_char)
+      r = c_unlink(trim(lname(l, .false.))//c_null_char)
+    end do
+    do w = 1, MAXW
+      write (t9, '(A,I0,A,I0)') '.fl_t9_', ppid, '_', w
+      r = c_unlink(trim(t9)//c_null_char)
     end do
   end subroutine rm_claims
 
