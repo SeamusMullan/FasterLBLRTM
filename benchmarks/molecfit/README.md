@@ -14,6 +14,11 @@ aer_v_3.8.1.2) built from source.
 
 ## Results
 
+Measured with the earlier default flags (FMA, `-fopenmp-simd`, `-ffast-math`).
+With the current IEEE-faithful default, the same pipeline is 117 s (4.3x) on a
+different machine, and molecfit's output matches stock to ~7e-9. See the main
+README, "Accuracy".
+
 | Stage | Stock LBLRTM | FasterLBLRTM | Speed-up |
 |---|---:|---:|---:|
 | `molecfit_model` (fit; ~500 LBLRTM calls) | 435.6 s | 76.5 s | 5.7x |

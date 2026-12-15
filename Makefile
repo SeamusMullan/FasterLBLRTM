@@ -1,8 +1,14 @@
 # FasterLBLRTM - optimized build of AER LBLRTM v12.8 (single precision, gfortran)
 # Derived from AER LBLRTM; see LICENSE-AER.md. Research use only.
 FC       = gfortran
+# Default floating point is IEEE-faithful: no FMA contraction, no -fopenmp-simd, no
+# -ffast-math. The result then matches the stock -O0 binary to ~1e-8. The older
+# settings are ~25% faster under molecfit but differ by ~4e-5 per call, which
+# molecfit's fit amplifies to ~2e-3 in transmission. To get them back:
+#   make FPFLAGS="-ffp-contract=fast -fno-trapping-math -fopenmp-simd" XMERGE_FLAGS=-ffast-math
 OPT      ?= -O3 -march=x86-64-v3
-FCFLAGS  ?= $(OPT) -fno-trapping-math -frecord-marker=4 -std=legacy -w -fopenmp-simd
+FPFLAGS  ?= -ffp-contract=off
+FCFLAGS  ?= $(OPT) $(FPFLAGS) -frecord-marker=4 -std=legacy -w
 BUILD    ?= build
 BIN      ?= $(BUILD)/lblrtm
 
@@ -29,8 +35,9 @@ $(addprefix $(BUILD)/,$(addsuffix .o,$(SRCS))): $(BUILD)/%.o: src/%.f90 $(MODOBJ
 	$(FC) -c $(FCFLAGS) -J$(BUILD) -I$(BUILD) $< -o $@
 
 # XMERGE does two exp() per grid point per layer (Planck + transmittance); with
-# fast-math the compiler can use vector exp from libmvec. Only this file.
-XMERGE_FLAGS ?= -ffast-math
+# fast-math the compiler can use vector exp from libmvec. Only this file. Off by
+# default (see FPFLAGS above).
+XMERGE_FLAGS ?=
 $(BUILD)/xmerge.o: FCFLAGS += $(XMERGE_FLAGS)
 
 $(BUILD):

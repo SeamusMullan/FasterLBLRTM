@@ -75,16 +75,27 @@ floor between compilers):
 For scale, an unmodified `-O3` build already differs from the stock `-O0`
 build by up to 1.3e-4 pointwise.
 
+The figures above are for the earlier default flags (FMA contraction,
+`-fopenmp-simd`, `-ffast-math` in `xmerge`). Under molecfit that per-call
+difference (~4e-5) is amplified by the fit. On an X-shooter NIR spectrum
+(Hen 3-938, molecfit 4.4.4), the fit stopped at a different H2O column (-0.2%)
+and gave model transmission differing by up to 1.9e-3. The corrected flux moved
+by up to 3 sigma where T >= 0.2 and by up to 21 sigma in deep bands. The default
+build is therefore IEEE-faithful (`-O3 -march=x86-64-v3 -ffp-contract=off`,
+no `-fopenmp-simd`, no fast-math). It matches the stock binary to ~7e-9 in
+molecfit's final transmission, end to end, at ~25% more molecfit wall time.
+`FPFLAGS`/`XMERGE_FLAGS` in the `Makefile` restore the faster settings.
+
 **All speed-ups below are numerically exact** (see "Verification"): the
 parallel, RAM-file and fast-output paths produce byte-identical `TAPE27` /
-`TAPE28` to the plain serial path. The only deviation from the stock binary is
-the rounding-level noise from `-O3`/FMA.
+`TAPE28` to the plain serial path. With the default flags the binary also
+matches the stock binary to ~1e-8 in molecfit's output (see above).
 
 ## What changed
 
 | Change | Why it is safe |
 |---|---|
-| `-O3`, AVX2/FMA (`x86-64-v3`), `-fno-trapping-math` | rounding-level only |
+| `-O3`, AVX2 (`x86-64-v3`), FMA contraction off | IEEE-faithful; matches stock to ~1e-8 |
 | `CONVF4` inner loop rewritten branch-free (vectorizes) | same maths; abscissae kept bit-identical by `accsum` |
 | `accsum`: closed-form bit-exact emulation of the float32 running sum `XJJ = XJJ + DVR4` | fuzzed against the serial loop, 3M cases |
 | `linecache`: line file (TAPE3) `mmap`ped once instead of re-read ~77 times | same data |
